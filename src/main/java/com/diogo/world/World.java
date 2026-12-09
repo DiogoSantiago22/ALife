@@ -1,6 +1,7 @@
 package com.diogo.world;
 
 import com.diogo.entity.*;
+import com.diogo.entity.sensor.SensorReading;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +55,8 @@ public class World {
         // Sol -> Plantas
         spawnDailyPlants();
 
+        // Perceção de Decisão
+        handleSensingAndSteering();
         // Movimento e Metabolismo
         for (Creature creature : creatures) {
             if (!creature.isAlive()) continue;
@@ -97,7 +100,7 @@ public class World {
             } else if (creature.getDiet() == Diet.CARNIVORE) {
                 for (Creature prey : creatures) {
                     if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE && creature.collidesWith(prey)) {
-                        creature.setEnergy(creature.getEnergy() + 25.0 + (prey.getEnergy() * predatorAbsorptionRate));
+                        creature.setEnergy(creature.getEnergy() + (prey.getEnergy() * predatorAbsorptionRate));
                         prey.die();
                         break; // 1 presa por tick
                     }
@@ -130,17 +133,62 @@ public class World {
         double x = random.nextDouble(width);
         double y = random.nextDouble(height);
         double angle = random.nextDouble(Math.PI * 2);
-        creatures.add(new Herbivore(nextEntityId++, x, y, angle, 50.0, 4.0, 2.0));
+        creatures.add(new Herbivore(nextEntityId++, x, y, angle, 50.0, 4.0, 2.0, 115.0, 1.57, 35.0));
     }
 
     private void spawnCarnivore() {
         double x = random.nextDouble(width);
         double y = random.nextDouble(height);
         double angle = random.nextDouble(Math.PI * 2);
-        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 200.0, 6.5, 1.85));
+        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 200.0, 6.0, 2.25, 105.0, 0.35, 20.0));
     }
 
+    private void handleSensingAndSteering() {
+        double maxTurnRate = 0.75; // ~20 graus por tick
 
+        for (Creature creature : creatures) {
+            if (!creature.isAlive()) continue;
+
+            if (creature.getDiet() == Diet.HERBIVORE) {
+                SensorReading closestThreat = SensorReading.NONE;
+                for (Creature other : creatures) {
+                    if (other.isAlive() && other.getDiet() == Diet.CARNIVORE) {
+                        closestThreat = creature.senseClosest(other.getX(), other.getY(), width, height, closestThreat);
+                    }
+                }
+
+                if (closestThreat.detected()) {
+                    creature.steerAwayFrom(closestThreat.relAngle(), maxTurnRate);
+                } else {
+                    SensorReading closestPlant = SensorReading.NONE;
+                    for (Plant plant : plants) {
+                        if (plant.isAlive()) {
+                            closestPlant = creature.senseClosest(plant.getX(), plant.getY(), width, height, closestPlant);
+                        }
+                    }
+
+                    if (closestPlant.detected()) {
+                        creature.steerToward(closestPlant.relAngle(), maxTurnRate);
+                    } else {
+                        creature.wander(random);
+                    }
+                }
+            } else if (creature.getDiet() == Diet.CARNIVORE) {
+                SensorReading closestPrey = SensorReading.NONE;
+                for (Creature prey : creatures) {
+                    if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE) {
+                        closestPrey = creature.senseClosest(prey.getX(), prey.getY(), width, height, closestPrey);
+                    }
+                }
+
+                if (closestPrey.detected()) {
+                    creature.steerToward(closestPrey.relAngle(), maxTurnRate);
+                } else {
+                    creature.wander(random);
+                }
+            }
+        }
+    }
 
     public long getTickCount() {
         return tickCount;

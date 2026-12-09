@@ -1,5 +1,7 @@
 package com.diogo.entity;
 
+import com.diogo.entity.sensor.SensorReading;
+
 import java.util.Random;
 
 public abstract class Creature{
@@ -8,8 +10,9 @@ public abstract class Creature{
     private int age;
     private boolean alive;
     private final Diet diet;
+    private double frontRadius, frontHalfAngle,proximityRadius;
 
-    public Creature(long id, double x, double y,double angle, double energy, double radius, double baseSpeed, Diet diet){
+    public Creature(long id, double x, double y,double angle, double energy, double radius, double baseSpeed, Diet diet, double frontRadius, double frontHalfAngle, double proximityRadius){
         this.id = id;
         this.x = x;
         this.y = y;
@@ -20,15 +23,18 @@ public abstract class Creature{
         this.age = 0;
         this.alive = true;
         this.diet = diet;
+        this.frontRadius = frontRadius;
+        this.frontHalfAngle = frontHalfAngle;
+        this.proximityRadius= proximityRadius;
     }
 
     public void move(double slowdownThreshold, Random random, double width, double height) {
         double effectiveSpeed = getEffectiveSpeed(slowdownThreshold);
-        double newAngle = this.angle + random.nextDouble(-0.25, 0.25);
-        this.angle = newAngle;
+        double angle = this.angle;
 
-        double rawX = this.x + Math.cos(newAngle) * effectiveSpeed;
-        double rawY = this.y + Math.sin(newAngle) * effectiveSpeed;
+
+        double rawX = this.x + Math.cos(angle) * effectiveSpeed;
+        double rawY = this.y + Math.sin(angle) * effectiveSpeed;
 
         // Wrap-around toroidal
         this.x = ((rawX % width) + width) % width;
@@ -75,6 +81,50 @@ public abstract class Creature{
         }
         else effectiveSpeed = baseSpeed;
         return effectiveSpeed;
+    }
+
+    public SensorReading senseClosest(double targetX, double targetY, double width, double height, SensorReading currentBest) {
+        double dx = targetX - this.x;
+        double dy = targetY - this.y;
+
+        // Caminho mais curto no mundo toroidal
+        if (dx > width * 0.5) dx -= width;
+        else if (dx < -width * 0.5) dx += width;
+
+        if (dy > height * 0.5) dy -= height;
+        else if (dy < -height * 0.5) dy += height;
+
+        double distSq = dx * dx + dy * dy;
+
+        if (distSq > (frontRadius * frontRadius) || distSq >= currentBest.distSq()) {
+            return currentBest;
+        }
+
+        double targetAngle = Math.atan2(dy, dx);
+        double diff = targetAngle - this.angle;
+        double relAngle = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+        boolean inProximity = distSq <= (proximityRadius * proximityRadius);
+        boolean inFrontCone = Math.abs(relAngle) <= frontHalfAngle;
+
+        if (inProximity || inFrontCone) {
+            return new SensorReading(distSq, relAngle);
+        }
+        return currentBest;
+    }
+
+    public void steerToward(double relAngle, double maxTurnRate) {
+        double turn = Math.max(-maxTurnRate, Math.min(maxTurnRate, relAngle));
+        this.angle += turn;
+    }
+
+    public void steerAwayFrom(double relAngle, double maxTurnRate) {
+        double oppositeAngle = Math.atan2(Math.sin(relAngle + Math.PI), Math.cos(relAngle + Math.PI));
+        steerToward(oppositeAngle, maxTurnRate);
+    }
+
+    public void wander(Random random) {
+        this.angle += random.nextDouble(-0.25, 0.25);
     }
 
     public long getId() {
@@ -147,5 +197,29 @@ public abstract class Creature{
 
     public Diet getDiet() {
         return diet;
+    }
+
+    public double getFrontRadius() {
+        return frontRadius;
+    }
+
+    public void setFrontRadius(double frontRadius) {
+        this.frontRadius = frontRadius;
+    }
+
+    public double getFrontHalfAngle() {
+        return frontHalfAngle;
+    }
+
+    public void setFrontHalfAngle(double frontHalfAngle) {
+        this.frontHalfAngle = frontHalfAngle;
+    }
+
+    public double getProximityRadius() {
+        return proximityRadius;
+    }
+
+    public void setProximityRadius(double proximityRadius) {
+        this.proximityRadius = proximityRadius;
     }
 }
