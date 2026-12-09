@@ -97,7 +97,7 @@ public class World {
             } else if (creature.getDiet() == Diet.CARNIVORE) {
                 for (Creature prey : creatures) {
                     if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE && creature.collidesWith(prey)) {
-                        creature.setEnergy(creature.getEnergy() + (prey.getEnergy() * predatorAbsorptionRate));
+                        creature.setEnergy(creature.getEnergy() + 25.0 + (prey.getEnergy() * predatorAbsorptionRate));
                         prey.die();
                         break; // 1 presa por tick
                     }
@@ -137,7 +137,7 @@ public class World {
         double x = random.nextDouble(width);
         double y = random.nextDouble(height);
         double angle = random.nextDouble(Math.PI * 2);
-        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 50.0, 5.0, 2.4));
+        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 200.0, 6.5, 1.85));
     }
 
 
