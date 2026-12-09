@@ -1,7 +1,7 @@
 package com.diogo.world;
 
 import com.diogo.entity.*;
-import com.diogo.entity.sensor.SensorReading;
+import com.diogo.entity.sensor.SensorHit;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +22,8 @@ public class World {
     private final double reproductionThreshold;
     private final double predatorAbsorptionRate;
     private final Random random;
+    private final SpatialGrid grid;
+    private final SensorHit sensorHit;
 
     public World(double width, double height, int plantsPerTick, int maxPlants,
                  double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate) {
@@ -37,6 +39,8 @@ public class World {
         this.reproductionThreshold = reproductionThreshold;
         this.predatorAbsorptionRate = predatorAbsorptionRate;
         this.random = new Random(123);
+        this.grid = new SpatialGrid(width, height, 125.0);
+        this.sensorHit = new SensorHit();
     }
 
     public void init(int initialPlants, int initialHerbivores, int initialCarnivores) {
@@ -55,10 +59,15 @@ public class World {
         // Sol -> Plantas
         spawnDailyPlants();
 
-        // Perceção de Decisão
+        // Reconstrói o índice espacial uma única vez por tick (O(N))
+        rebuildGrid();
+
+        // Perceção e Decisão
         handleSensingAndSteering();
+
         // Movimento e Metabolismo
-        for (Creature creature : creatures) {
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
             creature.move(slowdownThreshold, random, width, height);
             creature.metabolism(slowdownThreshold);
@@ -87,22 +96,46 @@ public class World {
     }
 
     private void handleFeeding() {
-        for (Creature creature : creatures) {
+        double cellSize = grid.getCellSize();
+
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
 
+            int centerCol = grid.wrapCol((int) (creature.getX() / cellSize));
+            int centerRow = grid.wrapRow((int) (creature.getY() / cellSize));
+
             if (creature.getDiet() == Diet.HERBIVORE) {
-                for (Plant plant : plants) {
-                    if (plant.isAlive() && creature.collidesWith(plant)) {
-                        creature.setEnergy(creature.getEnergy() + plant.getEnergy());
-                        plant.consume();
+                for (int dy = -1; dy <= 1; dy++) {
+                    int row = grid.wrapRow(centerRow + dy);
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int col = grid.wrapCol(centerCol + dx);
+                        List<Plant> bucket = grid.getPlantBucket(row, col);
+                        for (int j = 0; j < bucket.size(); j++) {
+                            Plant plant = bucket.get(j);
+                            if (plant.isAlive() && creature.collidesWith(plant)) {
+                                creature.setEnergy(creature.getEnergy() + plant.getEnergy());
+                                plant.consume();
+                            }
+                        }
                     }
                 }
             } else if (creature.getDiet() == Diet.CARNIVORE) {
-                for (Creature prey : creatures) {
-                    if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE && creature.collidesWith(prey)) {
-                        creature.setEnergy(creature.getEnergy() + (prey.getEnergy() * predatorAbsorptionRate));
-                        prey.die();
-                        break; // 1 presa por tick
+                boolean ate = false;
+                for (int dy = -1; dy <= 1 && !ate; dy++) {
+                    int row = grid.wrapRow(centerRow + dy);
+                    for (int dx = -1; dx <= 1 && !ate; dx++) {
+                        int col = grid.wrapCol(centerCol + dx);
+                        List<Creature> bucket = grid.getCreatureBucket(row, col);
+                        for (int j = 0; j < bucket.size(); j++) {
+                            Creature prey = bucket.get(j);
+                            if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE && creature.collidesWith(prey)) {
+                                creature.setEnergy(creature.getEnergy() + (prey.getEnergy() * predatorAbsorptionRate));
+                                prey.die();
+                                ate = true;
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -111,7 +144,8 @@ public class World {
 
     private void handleReproduction() {
         List<Creature> newborns = new ArrayList<>();
-        for (Creature creature : creatures) {
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
 
             Creature child = creature.reproduce(reproductionThreshold, nextEntityId, random);
@@ -140,53 +174,97 @@ public class World {
         double x = random.nextDouble(width);
         double y = random.nextDouble(height);
         double angle = random.nextDouble(Math.PI * 2);
-        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 200.0, 6.0, 2.25, 105.0, 0.35, 20.0));
+        creatures.add(new Carnivore(nextEntityId++, x, y, angle, 200.0, 6.0, 2.25, 125.0, 0.35, 20.0));
     }
 
     private void handleSensingAndSteering() {
-        double maxTurnRate = 0.75; // ~20 graus por tick
+        double maxTurnRate = 0.75;
+        double cellSize = grid.getCellSize();
 
-        for (Creature creature : creatures) {
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
 
+            double dirX = Math.cos(creature.getAngle());
+            double dirY = Math.sin(creature.getAngle());
+            int centerCol = grid.wrapCol((int) (creature.getX() / cellSize));
+            int centerRow = grid.wrapRow((int) (creature.getY() / cellSize));
+            int cellRadius = (int) Math.ceil(creature.getFrontRadius() / cellSize);
+
             if (creature.getDiet() == Diet.HERBIVORE) {
-                SensorReading closestThreat = SensorReading.NONE;
-                for (Creature other : creatures) {
-                    if (other.isAlive() && other.getDiet() == Diet.CARNIVORE) {
-                        closestThreat = creature.senseClosest(other.getX(), other.getY(), width, height, closestThreat);
+                sensorHit.reset();
+                for (int dy = -cellRadius; dy <= cellRadius; dy++) {
+                    int row = grid.wrapRow(centerRow + dy);
+                    for (int dx = -cellRadius; dx <= cellRadius; dx++) {
+                        int col = grid.wrapCol(centerCol + dx);
+                        List<Creature> bucket = grid.getCreatureBucket(row, col);
+                        for (int j = 0; j < bucket.size(); j++) {
+                            Creature other = bucket.get(j);
+                            if (other.isAlive() && other.getDiet() == Diet.CARNIVORE) {
+                                creature.senseClosest(other.getX(), other.getY(), dirX, dirY, width, height, sensorHit);
+                            }
+                        }
                     }
                 }
 
-                if (closestThreat.detected()) {
-                    creature.steerAwayFrom(closestThreat.relAngle(), maxTurnRate);
+                if (sensorHit.detected()) {
+                    creature.steerAwayFrom(sensorHit.relAngle, maxTurnRate);
                 } else {
-                    SensorReading closestPlant = SensorReading.NONE;
-                    for (Plant plant : plants) {
-                        if (plant.isAlive()) {
-                            closestPlant = creature.senseClosest(plant.getX(), plant.getY(), width, height, closestPlant);
+                    sensorHit.reset();
+                    for (int dy = -cellRadius; dy <= cellRadius; dy++) {
+                        int row = grid.wrapRow(centerRow + dy);
+                        for (int dx = -cellRadius; dx <= cellRadius; dx++) {
+                            int col = grid.wrapCol(centerCol + dx);
+                            List<Plant> bucket = grid.getPlantBucket(row, col);
+                            for (int j = 0; j < bucket.size(); j++) {
+                                Plant plant = bucket.get(j);
+                                if (plant.isAlive()) {
+                                    creature.senseClosest(plant.getX(), plant.getY(), dirX, dirY, width, height, sensorHit);
+                                }
+                            }
                         }
                     }
 
-                    if (closestPlant.detected()) {
-                        creature.steerToward(closestPlant.relAngle(), maxTurnRate);
+                    if (sensorHit.detected()) {
+                        creature.steerToward(sensorHit.relAngle, maxTurnRate);
                     } else {
                         creature.wander(random);
                     }
                 }
             } else if (creature.getDiet() == Diet.CARNIVORE) {
-                SensorReading closestPrey = SensorReading.NONE;
-                for (Creature prey : creatures) {
-                    if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE) {
-                        closestPrey = creature.senseClosest(prey.getX(), prey.getY(), width, height, closestPrey);
+                sensorHit.reset();
+                for (int dy = -cellRadius; dy <= cellRadius; dy++) {
+                    int row = grid.wrapRow(centerRow + dy);
+                    for (int dx = -cellRadius; dx <= cellRadius; dx++) {
+                        int col = grid.wrapCol(centerCol + dx);
+                        List<Creature> bucket = grid.getCreatureBucket(row, col);
+                        for (int j = 0; j < bucket.size(); j++) {
+                            Creature prey = bucket.get(j);
+                            if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE) {
+                                creature.senseClosest(prey.getX(), prey.getY(), dirX, dirY, width, height, sensorHit);
+                            }
+                        }
                     }
                 }
 
-                if (closestPrey.detected()) {
-                    creature.steerToward(closestPrey.relAngle(), maxTurnRate);
+                if (sensorHit.detected()) {
+                    creature.steerToward(sensorHit.relAngle, maxTurnRate);
                 } else {
                     creature.wander(random);
                 }
             }
+        }
+    }
+
+    private void rebuildGrid() {
+        grid.clear();
+        for (int i = 0; i < plants.size(); i++) {
+            Plant p = plants.get(i);
+            if (p.isAlive()) grid.insertPlant(p);
+        }
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature c = creatures.get(i);
+            if (c.isAlive()) grid.insertCreature(c);
         }
     }
 
@@ -200,5 +278,12 @@ public class World {
 
     public List<Creature> getCreatures() {
         return creatures;
+    }
+    public double getWidth() {
+        return width;
+    }
+
+    public double getHeight() {
+        return height;
     }
 }

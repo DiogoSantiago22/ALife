@@ -1,5 +1,6 @@
 package com.diogo.entity;
 
+import com.diogo.entity.sensor.SensorHit;
 import com.diogo.entity.sensor.SensorReading;
 
 import java.util.Random;
@@ -11,6 +12,9 @@ public abstract class Creature{
     private boolean alive;
     private final Diet diet;
     private double frontRadius, frontHalfAngle,proximityRadius;
+    private final double frontRadiusSq;
+    private final double proximityRadiusSq;
+    private final double cosHalfAngleSq;
 
     public Creature(long id, double x, double y,double angle, double energy, double radius, double baseSpeed, Diet diet, double frontRadius, double frontHalfAngle, double proximityRadius){
         this.id = id;
@@ -26,6 +30,10 @@ public abstract class Creature{
         this.frontRadius = frontRadius;
         this.frontHalfAngle = frontHalfAngle;
         this.proximityRadius= proximityRadius;
+        this.frontRadiusSq = frontRadius * frontRadius;
+        this.proximityRadiusSq = proximityRadius * proximityRadius;
+        double cosHalf = Math.cos(frontHalfAngle);
+        this.cosHalfAngleSq = cosHalf * cosHalf;
     }
 
     public void move(double slowdownThreshold, Random random, double width, double height) {
@@ -83,11 +91,11 @@ public abstract class Creature{
         return effectiveSpeed;
     }
 
-    public SensorReading senseClosest(double targetX, double targetY, double width, double height, SensorReading currentBest) {
+    public void senseClosest(double targetX, double targetY, double dirX, double dirY,
+                             double width, double height, SensorHit bestHit) {
         double dx = targetX - this.x;
         double dy = targetY - this.y;
 
-        // Caminho mais curto no mundo toroidal
         if (dx > width * 0.5) dx -= width;
         else if (dx < -width * 0.5) dx += width;
 
@@ -96,21 +104,26 @@ public abstract class Creature{
 
         double distSq = dx * dx + dy * dy;
 
-        if (distSq > (frontRadius * frontRadius) || distSq >= currentBest.distSq()) {
-            return currentBest;
+        if (distSq > frontRadiusSq || distSq >= bestHit.distSq || distSq == 0.0) {
+            return;
         }
 
-        double targetAngle = Math.atan2(dy, dx);
-        double diff = targetAngle - this.angle;
-        double relAngle = Math.atan2(Math.sin(diff), Math.cos(diff));
+        boolean inProximity = distSq <= proximityRadiusSq;
+        boolean inFrontCone = false;
 
-        boolean inProximity = distSq <= (proximityRadius * proximityRadius);
-        boolean inFrontCone = Math.abs(relAngle) <= frontHalfAngle;
+        if (!inProximity) {
+            double dot = dx * dirX + dy * dirY;
+            // dot > 0 garante que está à frente; dot^2 >= distSq * cos^2(halfAngle) valida o cone
+            inFrontCone = dot > 0.0 && (dot * dot) >= (distSq * cosHalfAngleSq);
+        }
 
         if (inProximity || inFrontCone) {
-            return new SensorReading(distSq, relAngle);
+            bestHit.distSq = distSq;
+            // Só calcula atan2 quando encontra efetivamente um alvo válido mais próximo
+            double cross = dx * dirY - dy * dirX;
+            double dot = dx * dirX + dy * dirY;
+            bestHit.relAngle = Math.atan2(-cross, dot);
         }
-        return currentBest;
     }
 
     public void steerToward(double relAngle, double maxTurnRate) {
