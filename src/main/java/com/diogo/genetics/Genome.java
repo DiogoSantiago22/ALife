@@ -3,6 +3,12 @@ package com.diogo.genetics;
 import java.util.Random;
 
 public class Genome {
+    // Fonte única de verdade para o tamanho das camadas de entrada
+    // Herbívoro: 3 planta + 3 predador + 3 flocking + energia + estômago + bias = 12
+    public static final int HERBIVORE_INPUTS = 12;
+    // Carnívoro: 3 presa + 3 flocking + energia + estômago + bias = 9
+    public static final int CARNIVORE_INPUTS = 9;
+
     private final NeuralNetwork brain;
     private final double baseSpeed;
     private final double maxSpeedLimit;
@@ -21,22 +27,20 @@ public class Genome {
         this.maxSpeedLimit = maxSpeedLimit;
         this.frontRadius = frontRadius;
         this.frontHalfAngle = frontHalfAngle;
-        this.proximityRadius = proximityRadius;
+        this.proximityRadius = Math.min(proximityRadius, frontRadius);
         this.radius = radius;
         this.hue = hue;
         this.mutationRate = mutationRate;
     }
 
     public static Genome createHerbivore(Random random) {
-        // 8 inputs (3 planta + 3 predador + energia + bias) -> 6 ocultos -> 2 outputs
-        NeuralNetwork brain = new NeuralNetwork(8, 6, 2, random);
+        NeuralNetwork brain = new NeuralNetwork(HERBIVORE_INPUTS, 8, 2, random);
         double hue = 0.52 + random.nextDouble(-0.04, 0.04); // azul
         return new Genome(brain, 2.0, 2.85, 95.0, 1.35, 30.0, 4.0, wrapHue(hue), 0.12);
     }
 
     public static Genome createCarnivore(Random random) {
-        // 5 inputs (3 presa + energia + bias) -> 5 ocultos -> 2 outputs
-        NeuralNetwork brain = new NeuralNetwork(5, 5, 2, random);
+        NeuralNetwork brain = new NeuralNetwork(CARNIVORE_INPUTS, 6, 2, random);
         double hue = 0.01 + random.nextDouble(-0.03, 0.03); // vermelho/laranja
         return new Genome(brain, 2.45, 3.45, 115.0, 0.42, 22.0, 6.0, wrapHue(hue), 0.12);
     }
@@ -52,7 +56,7 @@ public class Genome {
         double mSpeed = mutateTrait(baseSpeed, 0.08, 1.1, maxSpeedLimit, nextMutRate, random);
         double mFrontR = mutateTrait(frontRadius, 5.0, 45.0, 135.0, nextMutRate, random);
         double mHalfAngle = mutateTrait(frontHalfAngle, 0.08, 0.25, 2.2, nextMutRate, random);
-        double mProxR = mutateTrait(proximityRadius, 2.5, 10.0, 45.0, nextMutRate, random);
+        double mProxR = Math.min(mutateTrait(proximityRadius, 2.5, 10.0, 45.0, nextMutRate, random), mFrontR);
         double mRadius = mutateTrait(radius, 0.2, 3.5, 7.5, nextMutRate, random);
         double mHue = wrapHue(hue + random.nextGaussian() * 0.012);
 

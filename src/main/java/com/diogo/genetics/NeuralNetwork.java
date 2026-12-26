@@ -34,8 +34,11 @@ public class NeuralNetwork {
         for (int i = 0; i < weightsHO.length; i++) {
             weightsHO[i] = random.nextGaussian() * scaleHO;
         }
+
         // Bias positivo inicial no output 1 (acelerador) para evitar criaturas paradas na Gen 0
-        weightsHO[(hiddenSize + 1) + hiddenSize] = 0.65;
+        if (outputSize > 1) {
+            weightsHO[(hiddenSize + 1) + hiddenSize] = 0.65;
+        }
     }
 
     private NeuralNetwork(int inputSize, int hiddenSize, int outputSize,
@@ -50,6 +53,11 @@ public class NeuralNetwork {
     }
 
     public double[] feedForward(double[] inputs) {
+        if (inputs.length != inputSize) {
+            throw new IllegalArgumentException(
+                    "Desalinhamento na rede neuronal: esperava " + inputSize + " inputs, recebeu " + inputs.length);
+        }
+
         for (int h = 0; h < hiddenSize; h++) {
             double sum = 0.0;
             int offset = h * inputSize;

@@ -20,9 +20,20 @@ public abstract class Creature {
     private final double cosHalfAngleSq;
     private final double visionMetabolicCost;
 
+    private double stomachEnergy;
+    private final double maxStomachCapacity;
+    private final double digestionRate;
+    private final double satietyThresholdRatio;
 
+    public Creature(long id, double x, double y, double angle, double energy, Diet diet, Genome genome,
+                    double maxStomachCapacity, double digestionRate, double satietyThresholdRatio) {
+        if (maxStomachCapacity <= 0.0) {
+            throw new IllegalArgumentException("maxStomachCapacity tem de ser > 0");
+        }
+        if (digestionRate < 0.0) {
+            throw new IllegalArgumentException("digestionRate não pode ser negativa");
+        }
 
-    public Creature(long id, double x, double y, double angle, double energy, Diet diet, Genome genome) {
         this.id = id;
         this.genome = genome;
         this.diet = diet;
@@ -30,6 +41,7 @@ public abstract class Creature {
         this.y = y;
         this.angle = angle;
         this.energy = energy;
+        this.stomachEnergy = 0.0;
         this.throttle = 0.6;
         this.age = 0;
         this.alive = true;
@@ -45,6 +57,33 @@ public abstract class Creature {
 
         // Olhos maiores e mais largos têm custo energético contínuo
         this.visionMetabolicCost = 0.00035 * fr * (0.5 + halfAngle);
+
+        this.maxStomachCapacity = maxStomachCapacity;
+        this.digestionRate = digestionRate;
+        this.satietyThresholdRatio = Math.clamp(satietyThresholdRatio, 0.0, 1.0);
+    }
+
+    public boolean canEat() {
+        return stomachEnergy < (maxStomachCapacity * satietyThresholdRatio);
+    }
+
+    public double eat(double incomingEnergy) {
+        if (!canEat() || incomingEnergy <= 0.0) {
+            return 0.0;
+        }
+        double freeSpace = maxStomachCapacity - stomachEnergy;
+        double taken = Math.min(freeSpace, incomingEnergy);
+        stomachEnergy += taken;
+        return taken;
+    }
+
+    public void digest() {
+        if (stomachEnergy <= 0.0) {
+            return;
+        }
+        double digested = Math.min(stomachEnergy, digestionRate);
+        stomachEnergy -= digested;
+        this.energy += digested;
     }
 
     public void applyBrainOutputs(double turnSignal, double throttleSignal, double maxTurnRate) {
@@ -81,17 +120,27 @@ public abstract class Creature {
         this.alive = false;
     }
 
-    public boolean collidesWith(Plant plant) {
-        double dx = this.x - plant.getX();
-        double dy = this.y - plant.getY();
-        double radiusSum = genome.getRadius() + plant.getRadius();
-        return (dx * dx + dy * dy) <= (radiusSum * radiusSum);
+    public boolean collidesWith(Plant plant, double width, double height) {
+        return collidesWithPoint(plant.getX(), plant.getY(), plant.getRadius(), width, height);
     }
 
-    public boolean collidesWith(Creature other) {
-        double dx = this.x - other.getX();
-        double dy = this.y - other.getY();
-        double radiusSum = genome.getRadius() + other.getRadius();
+    public boolean collidesWith(Creature other, double width, double height) {
+        return collidesWithPoint(other.getX(), other.getY(), other.getRadius(), width, height);
+    }
+
+    private boolean collidesWithPoint(double targetX, double targetY, double targetRadius,
+                                      double width, double height) {
+        double dx = targetX - this.x;
+        double dy = targetY - this.y;
+
+        double halfW = width * 0.5;
+        double halfH = height * 0.5;
+        if (dx > halfW) dx -= width;
+        else if (dx < -halfW) dx += width;
+        if (dy > halfH) dy -= height;
+        else if (dy < -halfH) dy += height;
+
+        double radiusSum = genome.getRadius() + targetRadius;
         return (dx * dx + dy * dy) <= (radiusSum * radiusSum);
     }
 
@@ -100,7 +149,9 @@ public abstract class Creature {
         if (energy <= slowdownThreshold) {
             speed *= 0.5;
         }
-        return speed;
+        // Letargia digestiva: até -30% de velocidade com o estômago cheio
+        double digestionMultiplier = 1.0 - (0.3 * getStomachRatio());
+        return speed * digestionMultiplier;
     }
 
     public void senseClosest(double targetX, double targetY, double dirX, double dirY,
@@ -151,6 +202,15 @@ public abstract class Creature {
     public double getRadius() { return genome.getRadius(); }
     public double getBaseSpeed() { return genome.getBaseSpeed(); }
     public double getFrontRadius() { return genome.getFrontRadius(); }
+    public double getFrontRadiusSq() { return frontRadiusSq; }
     public double getFrontHalfAngle() { return genome.getFrontHalfAngle(); }
     public double getProximityRadius() { return genome.getProximityRadius(); }
+    public double getProximityRadiusSq() { return proximityRadiusSq; }
+
+    // Getters de digestão
+    public double getStomachEnergy() { return stomachEnergy; }
+    public double getMaxStomachCapacity() { return maxStomachCapacity; }
+    public double getStomachRatio() { return stomachEnergy / maxStomachCapacity; }
+    public double getDigestionRate() { return digestionRate; }
+    public boolean isDigesting() { return stomachEnergy > 0.0; }
 }

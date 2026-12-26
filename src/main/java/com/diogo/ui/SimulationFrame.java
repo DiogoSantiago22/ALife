@@ -195,7 +195,8 @@ public class SimulationFrame extends JFrame {
         sidebar.add(createSectionTitle("VIEWPORT OVERLAYS"));
         sidebar.add(Box.createVerticalStrut(8));
 
-        JCheckBox gridCheck = createCheckBox("Spatial Hash Grid (8x8)", true);
+        JCheckBox gridCheck = createCheckBox(
+                String.format("Spatial Hash Grid (%dx%d)", world.getGridCols(), world.getGridRows()), true);
         gridCheck.addActionListener(e -> canvas.setShowGrid(gridCheck.isSelected()));
 
         JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
@@ -322,7 +323,7 @@ public class SimulationFrame extends JFrame {
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
             if (!c.isAlive()) continue;
-            totalEnergy += c.getEnergy();
+            totalEnergy += c.getEnergy() + c.getStomachEnergy();
             if (c.getDiet() == Diet.HERBIVORE) {
                 nHerb++;
                 hSpeedSum += c.getBaseSpeed();
@@ -355,11 +356,14 @@ public class SimulationFrame extends JFrame {
         }
         String status = c.isAlive() ? "<span style='color:#4ADE80'>ALIVE</span>" : "<span style='color:#F87171'>DECEASED</span>";
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Energy : %.1f<br>Speed  : %.2f<br>Age    : %d ticks<br>Vision : %.0fpx / %.0f°<br>Pos    : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
                 c.getEnergy(),
+                c.getStomachEnergy(),
+                c.getMaxStomachCapacity(),
+                c.getStomachRatio() * 100.0,
                 c.getBaseSpeed(),
                 c.getAge(),
                 c.getFrontRadius(),
@@ -449,7 +453,6 @@ public class SimulationFrame extends JFrame {
                 maxVal = Math.max(maxVal, history.getCarnivores(i) * 5);
             }
 
-            // Linhas horizontais de referência
             g2.setColor(new Color(30, 35, 42));
             g2.drawLine(pad, h / 2, w - pad, h / 2);
 

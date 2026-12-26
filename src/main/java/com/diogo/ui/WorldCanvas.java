@@ -23,6 +23,7 @@ public class WorldCanvas extends JPanel {
     private static final Color HERBIVORE_COLOR = new Color(56, 189, 248);
     private static final Color CARNIVORE_COLOR = new Color(248, 113, 113);
     private static final Color SELECTION_RING = new Color(250, 204, 21);
+    private static final Color DIGESTION_RING = new Color(251, 191, 36, 175);
 
     private World world;
     private Creature selectedCreature;
@@ -139,7 +140,7 @@ public class WorldCanvas extends JPanel {
         g2.fillRect(0, 0, (int) w, (int) h);
 
         if (showGrid) {
-            drawSpatialGrid(g2, w, h, 125.0);
+            drawSpatialGrid(g2, w, h, world.getGridCellSize());
         }
 
         // Cones de visão (todos se ativado, ou apenas da criatura selecionada)
@@ -168,7 +169,7 @@ public class WorldCanvas extends JPanel {
             g2.fill(plantDot);
         }
 
-        // Criaturas (desenhadas como setas direcionais para leitura imediata da orientação)
+        // Criaturas (setas direcionais + arco de digestão)
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
             if (!c.isAlive()) continue;
@@ -233,7 +234,6 @@ public class WorldCanvas extends JPanel {
             g2.setStroke(new BasicStroke(1.2f));
             g2.draw(cone);
 
-            // Esfera de proximidade 360º
             Ellipse2D.Double proxCircle = new Ellipse2D.Double(
                     c.getX() - pr, c.getY() - pr, pr * 2.0, pr * 2.0
             );
@@ -249,6 +249,15 @@ public class WorldCanvas extends JPanel {
 
         Graphics2D cg = (Graphics2D) g2.create();
         cg.translate(c.getX(), c.getY());
+
+        if (c.isDigesting()) {
+            double ratio = Math.clamp(c.getStomachRatio(), 0.0, 1.0);
+            double digestR = r + 2.6;
+            cg.setColor(DIGESTION_RING);
+            cg.setStroke(new BasicStroke(1.2f));
+            cg.draw(new Arc2D.Double(-digestR, -digestR, digestR * 2.0, digestR * 2.0,
+                    90.0, -360.0 * ratio, Arc2D.OPEN));
+        }
 
         if (isSelected) {
             cg.setColor(SELECTION_RING);
