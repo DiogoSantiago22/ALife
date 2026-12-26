@@ -244,7 +244,7 @@ public class WorldCanvas extends JPanel {
     }
 
     private void drawCreature(Graphics2D g2, Creature c, boolean isSelected) {
-        Color color = (c.getDiet() == Diet.HERBIVORE) ? HERBIVORE_COLOR : CARNIVORE_COLOR;
+        Color color = Color.getHSBColor((float) c.getGenome().getHue(), 0.80f, 0.95f);
         double r = c.getRadius();
 
         Graphics2D cg = (Graphics2D) g2.create();

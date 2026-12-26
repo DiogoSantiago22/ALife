@@ -9,8 +9,8 @@ public class Main {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             SimulationFrame frame = new SimulationFrame(() -> {
-                World world = new World(1000, 1000, 6, 900, 25.0, 250.0, 0.55);
-                world.init(600, 250, 18);
+                World world = new World(1000, 1000, 9, 1000, 25.0, 180.0, 0.35);
+                world.init(800, 500, 12);
                 return world;
             });
             frame.setVisible(true);
