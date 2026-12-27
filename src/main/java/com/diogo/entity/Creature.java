@@ -39,6 +39,7 @@ public abstract class Creature {
     private final double staminaRecoveryRate;
     private final int maxAge;
     private double lastMoveSpeed;
+    private boolean herdSupported;
     private int generation = 1;
     private long parentId = 0L;
     private DeathCause deathCause = DeathCause.ALIVE;
@@ -150,7 +151,7 @@ public abstract class Creature {
             die(DeathCause.OLD_AGE);
             return;
         }
-        double bodyCost = 0.03 * getEffectiveRadius();
+        double bodyCost = 0.03 * getEffectiveRadius() * (herdSupported ? 0.90 : 1.0);
         double moveCost = 0.032 * lastMoveSpeed * lastMoveSpeed * biome.getMoveCostMultiplier();
         double coldSizeFactor = 1.0;
         if (temperature < 0.0) {
@@ -303,6 +304,12 @@ public abstract class Creature {
     public void setEnergy(double energy) { this.energy = energy; }
     public double getThrottle() { return throttle; }
     public int getAge() { return age; }
+    public void setInitialAge(int age) {
+        if (!alive || this.age != 0 || age < 0 || age >= maxAge) {
+            throw new IllegalArgumentException("A idade inicial tem de ser válida e definida antes do primeiro tick");
+        }
+        this.age = age;
+    }
     public boolean isAlive() { return alive; }
     public boolean isHidden() { return hidden; }
     public void setHidden(boolean hidden) { this.hidden = hidden; }
@@ -348,5 +355,8 @@ public abstract class Creature {
     }
     public double getEffectiveMaxStomach() {
         return maxStomachCapacity * (0.55 + 0.45 * getMaturityRatio());
+    }
+    public void setHerdSupported(boolean herdSupported) {
+        this.herdSupported = herdSupported;
     }
 }

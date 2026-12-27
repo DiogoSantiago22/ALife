@@ -1,6 +1,7 @@
 package com.diogo.world;
 
 import com.diogo.entity.Creature;
+import com.diogo.entity.Carcass;
 import com.diogo.entity.Plant;
 import com.diogo.entity.Bush;
 
@@ -16,6 +17,7 @@ public class SpatialGrid {
     private final int rows;
 
     private final List<Creature>[] creatureCells;
+    private final List<Carcass>[] carcassCells;
     private final List<Plant>[] plantCells;
     private final List<Bush>[] bushCells;
 
@@ -29,11 +31,13 @@ public class SpatialGrid {
 
         int totalCells = cols * rows;
         this.creatureCells = new ArrayList[totalCells];
+        this.carcassCells = new ArrayList[totalCells];
         this.plantCells = new ArrayList[totalCells];
         this.bushCells = new ArrayList[totalCells];
 
         for (int i = 0; i < totalCells; i++) {
             creatureCells[i] = new ArrayList<>(16);
+            carcassCells[i] = new ArrayList<>(4);
             plantCells[i] = new ArrayList<>(16);
             bushCells[i] = new ArrayList<>(4);
         }
@@ -42,6 +46,7 @@ public class SpatialGrid {
     public void clear() {
         for (int i = 0; i < creatureCells.length; i++) {
             creatureCells[i].clear();
+            carcassCells[i].clear();
             plantCells[i].clear();
         }
     }
@@ -54,6 +59,10 @@ public class SpatialGrid {
 
     public void insertCreature(Creature creature) {
         creatureCells[getCellIndex(creature.getX(), creature.getY())].add(creature);
+    }
+
+    public void insertCarcass(Carcass carcass) {
+        carcassCells[getCellIndex(carcass.getX(), carcass.getY())].add(carcass);
     }
 
     public void insertPlant(Plant plant) {
@@ -116,6 +125,7 @@ public class SpatialGrid {
     public int wrapCol(int col) { int mod = col % cols; return mod < 0 ? mod + cols : mod; }
     public int wrapRow(int row) { int mod = row % rows; return mod < 0 ? mod + rows : mod; }
     public List<Creature> getCreatureBucket(int row, int col) { return creatureCells[row * cols + col]; }
+    public List<Carcass> getCarcassBucket(int row, int col) { return carcassCells[row * cols + col]; }
     public List<Plant> getPlantBucket(int row, int col) { return plantCells[row * cols + col]; }
     public List<Bush> getBushBucket(int row, int col) { return bushCells[row * cols + col]; }
 }

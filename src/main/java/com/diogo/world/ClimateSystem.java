@@ -5,6 +5,7 @@ import java.util.Random;
 public final class ClimateSystem {
     public static final int TICKS_PER_SEASON = 1200;
     public static final int YEAR_TICKS = TICKS_PER_SEASON * 4;
+    public static final int DAY_LENGTH_TICKS = 400;
     public static final int MIN_WEATHER_DURATION = 220;
     public static final int MAX_WEATHER_DURATION = 480;
 
@@ -20,6 +21,9 @@ public final class ClimateSystem {
     private double metabolicMultiplier;
     private double thirstMultiplier;
     private double visionRangeMultiplier;
+    private double lightLevel;
+    private boolean night;
+    private double dayNightVisionMultiplier;
 
     public ClimateSystem(Random random) {
         weatherTicksRemaining = random.nextInt(MIN_WEATHER_DURATION, MAX_WEATHER_DURATION + 1);
@@ -41,6 +45,11 @@ public final class ClimateSystem {
     }
 
     private void updateMultipliers(long tickCount) {
+        double dayPhase = (2.0 * Math.PI * (tickCount % DAY_LENGTH_TICKS)) / DAY_LENGTH_TICKS;
+        lightLevel = 0.5 + 0.5 * Math.sin(dayPhase);
+        night = lightLevel < 0.35;
+        dayNightVisionMultiplier = 0.72 + 0.28 * lightLevel;
+
         int yearTick = (int) (tickCount % YEAR_TICKS);
         double phase = (2.0 * Math.PI * yearTick) / YEAR_TICKS;
         temperature = Math.clamp(
@@ -79,5 +88,8 @@ public final class ClimateSystem {
     public double getMetabolicMultiplier() { return metabolicMultiplier; }
     public double getThirstMultiplier() { return thirstMultiplier; }
     public double getVisionRangeMultiplier() { return visionRangeMultiplier; }
+    public double getLightLevel() { return lightLevel; }
+    public boolean isNight() { return night; }
+    public double getDayNightVisionMultiplier() { return dayNightVisionMultiplier; }
     public double getSeasonProgress() { return seasonProgress; }
 }

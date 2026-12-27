@@ -1,6 +1,7 @@
 package com.diogo.ui;
 
 import com.diogo.entity.Bush;
+import com.diogo.entity.Carcass;
 import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
@@ -34,6 +35,9 @@ public class WorldCanvas extends JPanel {
     private static final Color HYDRATION_RING = new Color(56, 189, 248, 190);
     private static final Color BUSH_FILL = new Color(25, 62, 39, 110);
     private static final Color BUSH_OUTLINE = new Color(58, 105, 68, 165);
+    private static final Color CARCASS_FRESH = new Color(133, 111, 82, 205);
+    private static final Color CARCASS_MID = new Color(112, 104, 91, 165);
+    private static final Color CARCASS_FADED = new Color(91, 93, 92, 120);
 
     private World world;
     private BufferedImage terrainImage;
@@ -212,6 +216,8 @@ public class WorldCanvas extends JPanel {
             g2.fill(plantDot);
         }
 
+        drawCarcasses(g2, w, h);
+
         // Criaturas (setas direcionais + arco de digestão)
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
@@ -286,6 +292,44 @@ public class WorldCanvas extends JPanel {
             }
             g2.setClip(previousClip);
         }
+
+        int nightAlpha = (int) Math.round(24.0 * (1.0 - climate.getLightLevel()));
+        if (nightAlpha > 0) {
+            Shape previousClip = g2.getClip();
+            g2.clipRect(0, 0, (int) width, (int) height);
+            g2.setColor(new Color(12, 21, 43, nightAlpha));
+            g2.fillRect(0, 0, (int) width, (int) height);
+            g2.setClip(previousClip);
+        }
+    }
+
+    private void drawCarcasses(Graphics2D g2, double width, double height) {
+        Shape previousClip = g2.getClip();
+        g2.clipRect(0, 0, (int) width, (int) height);
+        List<Carcass> carcasses = world.getCarcasses();
+        for (int i = 0; i < carcasses.size(); i++) {
+            Carcass carcass = carcasses.get(i);
+            if (carcass.isExpired()) continue;
+            double decayRatio = carcass.getDecayTicksRemaining()
+                    / (double) carcass.getMaxDecayTicks();
+            g2.setColor(decayRatio > 0.66 ? CARCASS_FRESH
+                    : decayRatio > 0.33 ? CARCASS_MID : CARCASS_FADED);
+            boolean crossesLeft = carcass.getX() < 3.0;
+            boolean crossesRight = carcass.getX() + 3.0 > width;
+            boolean crossesTop = carcass.getY() < 3.0;
+            boolean crossesBottom = carcass.getY() + 3.0 > height;
+            for (int wrapY = -1; wrapY <= 1; wrapY++) {
+                if ((wrapY < 0 && !crossesBottom) || (wrapY > 0 && !crossesTop)) continue;
+                double y = carcass.getY() + wrapY * height;
+                for (int wrapX = -1; wrapX <= 1; wrapX++) {
+                    if ((wrapX < 0 && !crossesRight) || (wrapX > 0 && !crossesLeft)) continue;
+                    double x = carcass.getX() + wrapX * width;
+                    g2.drawLine((int) x - 3, (int) y - 3, (int) x + 3, (int) y + 3);
+                    g2.drawLine((int) x - 3, (int) y + 3, (int) x + 3, (int) y - 3);
+                }
+            }
+        }
+        g2.setClip(previousClip);
     }
 
     private void drawBushes(Graphics2D g2, double width, double height) {
@@ -345,7 +389,8 @@ public class WorldCanvas extends JPanel {
         int fillAlpha = highlighted ? 34 : 10;
         int strokeAlpha = highlighted ? 130 : 30;
 
-        double visionMultiplier = world.getClimate().getVisionRangeMultiplier();
+        double visionMultiplier = world.getClimate().getVisionRangeMultiplier()
+                * world.getClimate().getDayNightVisionMultiplier();
         double fr = c.getFrontRadius() * visionMultiplier;
         double pr = c.getProximityRadius() * visionMultiplier;
 

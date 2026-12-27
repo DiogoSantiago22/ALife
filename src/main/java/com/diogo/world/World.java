@@ -13,6 +13,10 @@ public class World {
     private static final double GRID_CELL_SIZE = 125.0; // Divide 1000x1000 em 8x8 células exatas
     private static final double TERRAIN_CELL_SIZE = 25.0;
     private static final double WATER_SENSE_RADIUS = 240.0;
+    private static final double CARCASS_SPAWN_PLANT_CHANCE = 0.15;
+    private static final int MAX_CARCASSES = 120;
+    private static final int CARCASS_MAX_DECAY_TICKS = 320;
+    private static final double CARCASS_BASE_ENERGY = 10.0;
     private static final int INITIAL_BUSHES = 28;
     private static final double MIN_BUSH_RADIUS = 22.0;
     private static final double MAX_BUSH_RADIUS = 38.0;
@@ -30,6 +34,7 @@ public class World {
     private final List<Creature> creatures;
     private final List<Creature> newborns;
     private final List<Bush> bushes;
+    private final List<Carcass> carcasses = new ArrayList<>();
 
     private long tickCount;
     private long nextEntityId;
@@ -59,6 +64,7 @@ public class World {
     private double flockSumDx;
     private double flockSumDy;
     private int flockCount;
+    private int nearbyHerd;
     private double flockNearestDistSq;
     private double nearestBushRadius;
 
@@ -101,6 +107,7 @@ public class World {
     public void tick() {
         climate.update(tickCount, random);
         spawnDailyPlants();
+        updateCarcasses();
         rebuildGrid();
         for (int i = 0; i < creatures.size(); i++) {
             Creature creature = creatures.get(i);
@@ -126,6 +133,12 @@ public class World {
             if (!creature.isAlive()) {
                 balanceTelemetry.recordDeath(creature, climate.getCurrentSeason(),
                         climate.getCurrentWeather(), tickCount);
+                if (creature.getDiet() == Diet.HERBIVORE
+                        && (creature.getDeathCause() == DeathCause.OLD_AGE
+                        || creature.getDeathCause() == DeathCause.STARVATION
+                        || creature.getDeathCause() == DeathCause.DEHYDRATION)) {
+                    createCarcass(creature, creature.getEnergy() + creature.getStomachEnergy());
+                }
             }
         }
 
@@ -141,12 +154,14 @@ public class World {
 
     private void handleNeuralSensing() {
         double cellSize = grid.getCellSize();
-        double visionMult = climate.getVisionRangeMultiplier();
+        double visionMult = climate.getVisionRangeMultiplier()
+                * climate.getDayNightVisionMultiplier();
         int maxSafeRadius = Math.max(1, (Math.min(grid.getCols(), grid.getRows()) - 1) / 2);
 
         for (int i = 0; i < creatures.size(); i++) {
             Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
+            creature.setHerdSupported(false);
 
             double dirX = Math.cos(creature.getAngle());
             double dirY = Math.sin(creature.getAngle());
@@ -213,7 +228,9 @@ public class World {
                 herbivoreInputs[20] = climate.getMoistureSignal();
                 herbivoreInputs[21] = creature.getStaminaRatio();
                 herbivoreInputs[22] = creature.getMaturityRatio();
-                herbivoreInputs[23] = 1.0; // Bias
+                herbivoreInputs[23] = climate.getLightLevel();
+                herbivoreInputs[24] = 1.0; // Bias
+                creature.setHerdSupported(nearbyHerd >= 2);
 
                 double[] out = creature.getGenome().getBrain().feedForward(herbivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], HERBIVORE_MAX_TURN_RATE);
@@ -252,7 +269,8 @@ public class World {
                 carnivoreInputs[17] = climate.getMoistureSignal();
                 carnivoreInputs[18] = creature.getStaminaRatio();
                 carnivoreInputs[19] = creature.getMaturityRatio();
-                carnivoreInputs[20] = 1.0; // Bias
+                carnivoreInputs[20] = climate.getLightLevel();
+                carnivoreInputs[21] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(carnivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], CARNIVORE_MAX_TURN_RATE);
@@ -264,6 +282,7 @@ public class World {
         flockSumDx = 0.0;
         flockSumDy = 0.0;
         flockCount = 0;
+        nearbyHerd = 0;
         flockNearestDistSq = Double.MAX_VALUE;
     }
 
@@ -278,6 +297,10 @@ public class World {
         else if (dy < -halfHeight) dy += height;
 
         double distSq = dx * dx + dy * dy;
+        if (self.getDiet() == Diet.HERBIVORE && conspecific.getDiet() == Diet.HERBIVORE
+                && distSq > 0.0 && distSq <= 55.0 * 55.0) {
+            nearbyHerd++;
+        }
         if (distSq > frontRadiusSq) {
             return;
         }
@@ -432,6 +455,8 @@ public class World {
                 }
             } else if (creature.getDiet() == Diet.CARNIVORE) {
                 boolean ate = false;
+                Carcass nearestCarcass = null;
+                double nearestCarcassDistSq = Double.MAX_VALUE;
                 for (int dy = -1; dy <= 1 && !ate; dy++) {
                     int row = grid.wrapRow(centerRow + dy);
                     for (int dx = -1; dx <= 1 && !ate; dx++) {
@@ -453,6 +478,31 @@ public class World {
                                 }
                             }
                         }
+                        if (!ate) {
+                            List<Carcass> carcassBucket = grid.getCarcassBucket(row, col);
+                            for (int j = 0; j < carcassBucket.size(); j++) {
+                                Carcass carcass = carcassBucket.get(j);
+                                if (carcass.isExpired() || carcass.getEnergy() <= 0.0) continue;
+                                double carcassDx = carcass.getX() - creature.getX();
+                                double carcassDy = carcass.getY() - creature.getY();
+                                if (carcassDx > halfWidth) carcassDx -= width;
+                                else if (carcassDx < -halfWidth) carcassDx += width;
+                                if (carcassDy > halfHeight) carcassDy -= height;
+                                else if (carcassDy < -halfHeight) carcassDy += height;
+                                double distSq = carcassDx * carcassDx + carcassDy * carcassDy;
+                                if (distSq < nearestCarcassDistSq) {
+                                    nearestCarcassDistSq = distSq;
+                                    nearestCarcass = carcass;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!ate && nearestCarcass != null && creature.canEat()) {
+                    double available = creature.getEffectiveMaxStomach() - creature.getStomachEnergy();
+                    double eaten = creature.eat(nearestCarcass.consume(available));
+                    if (eaten > 0.0) {
+                        balanceTelemetry.recordCarcassMeal(eaten);
                     }
                 }
             }
@@ -610,15 +660,19 @@ public class World {
     private void spawnHerbivore() {
         Genome genome = Genome.createHerbivore(random);
         findLandSpawnPosition();
-        creatures.add(new Herbivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
-                random.nextDouble(Math.PI * 2), 115.0, genome));
+        Herbivore herbivore = new Herbivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
+                random.nextDouble(Math.PI * 2), 115.0, genome);
+        herbivore.setInitialAge(random.nextInt(250, 1601));
+        creatures.add(herbivore);
     }
 
     private void spawnCarnivore() {
         Genome genome = Genome.createCarnivore(random);
         findLandSpawnPosition();
-        creatures.add(new Carnivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
-                random.nextDouble(Math.PI * 2), 110.0, genome));
+        Carnivore carnivore = new Carnivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
+                random.nextDouble(Math.PI * 2), 110.0, genome);
+        carnivore.setInitialAge(random.nextInt(250, 1601));
+        creatures.add(carnivore);
     }
 
     private void findLandSpawnPosition() {
@@ -641,12 +695,47 @@ public class World {
             Creature c = creatures.get(i);
             if (c.isAlive()) grid.insertCreature(c);
         }
+        for (int i = 0; i < carcasses.size(); i++) {
+            Carcass carcass = carcasses.get(i);
+            if (!carcass.isExpired()) grid.insertCarcass(carcass);
+        }
+    }
+
+    private void updateCarcasses() {
+        for (int i = 0; i < carcasses.size();) {
+            Carcass carcass = carcasses.get(i);
+            carcass.decay();
+            if (!carcass.isExpired()) {
+                i++;
+                continue;
+            }
+
+            if (plants.size() < maxPlants && random.nextDouble() < CARCASS_SPAWN_PLANT_CHANCE
+                    && terrain.getBiomeAt(carcass.getX(), carcass.getY()) != BiomeType.WATER) {
+                plants.add(new Plant(carcass.getX(), carcass.getY(), 25.0, 2.0));
+            }
+
+            int lastIndex = carcasses.size() - 1;
+            if (i != lastIndex) carcasses.set(i, carcasses.get(lastIndex));
+            carcasses.remove(lastIndex);
+        }
+    }
+
+    private void createCarcass(Creature creature, double residualEnergy) {
+        if (carcasses.size() >= MAX_CARCASSES
+                || terrain.getBiomeAt(creature.getX(), creature.getY()) == BiomeType.WATER) return;
+        double carcassEnergy = Math.min(Carcass.MAX_ENERGY,
+                residualEnergy <= 0.0 ? CARCASS_BASE_ENERGY : residualEnergy);
+        carcasses.add(new Carcass(creature.getX(), creature.getY(),
+                carcassEnergy, CARCASS_MAX_DECAY_TICKS));
+        balanceTelemetry.recordCarcassCreated();
     }
 
     public long getTickCount() { return tickCount; }
     public List<Plant> getPlants() { return plants; }
     public List<Creature> getCreatures() { return creatures; }
     public List<Bush> getBushes() { return bushes; }
+    public List<Carcass> getCarcasses() { return carcasses; }
     public double getWidth() { return width; }
     public double getHeight() { return height; }
     public double getGridCellSize() { return grid.getCellSize(); }

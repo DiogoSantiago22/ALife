@@ -81,6 +81,9 @@ public final class BalanceTelemetry {
     private long predationMeals;
     private double predationEnergyRaw;
     private double predationEnergyTaken;
+    private long carcassesCreated;
+    private long carcassMeals;
+    private double carcassEnergyTaken;
 
     private final long[] ticksTotal = new long[2];
     private final long[][] ticksByBiome = new long[2][4];
@@ -182,6 +185,9 @@ public final class BalanceTelemetry {
         predationMeals = 0;
         predationEnergyRaw = 0.0;
         predationEnergyTaken = 0.0;
+        carcassesCreated = 0;
+        carcassMeals = 0;
+        carcassEnergyTaken = 0.0;
         minPlants = Integer.MAX_VALUE;
         minPlantsTick = -1;
         maxPlants = Integer.MIN_VALUE;
@@ -283,6 +289,16 @@ public final class BalanceTelemetry {
         predationEnergyRaw += rawEnergy;
         predationEnergyTaken += energyTaken;
         recordDeathWithCause(prey, DeathCause.PREDATION, season, weather);
+    }
+
+    public void recordCarcassCreated() {
+        carcassesCreated++;
+    }
+
+    public void recordCarcassMeal(double energyTaken) {
+        if (energyTaken <= 0.0) return;
+        carcassMeals++;
+        carcassEnergyTaken += energyTaken;
     }
 
     private void recordDeathWithCause(Creature creature, DeathCause cause,
@@ -645,6 +661,8 @@ public final class BalanceTelemetry {
         appendFormat(report, "predation meals=%d raw=%.2f absorbed=%.2f wasted=%.2f%n",
                 predationMeals, predationEnergyRaw, predationEnergyTaken,
                 predationEnergyRaw - predationEnergyTaken);
+        appendFormat(report, "carcasses created=%d meals=%d energyTaken=%.2f%n",
+                carcassesCreated, carcassMeals, carcassEnergyTaken);
         appendFormat(report, "parentEnergyAvg herb=%.2f carn=%.2f%n",
                 average(reproParentEnergySum[HERBIVORE], reproCount[HERBIVORE]),
                 average(reproParentEnergySum[CARNIVORE], reproCount[CARNIVORE]));

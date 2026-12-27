@@ -421,8 +421,9 @@ public class SimulationFrame extends JFrame {
         headerTpsLabel.setText(String.format("SIM: %.0f TPS", measuredTps));
         headerFpsLabel.setText(String.format("UI: %.0f FPS", measuredFps));
         var climate = world.getClimate();
-        headerClimateLabel.setText(String.format("Y%d %s // %s",
-                climate.getYear(), climate.getCurrentSeason(), climate.getCurrentWeather()));
+        headerClimateLabel.setText(String.format("Y%d %s %s // %s",
+                climate.getYear(), climate.getCurrentSeason(),
+                climate.isNight() ? "NIGHT" : "DAY", climate.getCurrentWeather()));
         headerClimateLabel.setForeground(switch (climate.getCurrentSeason()) {
             case SPRING -> ACCENT_GREEN;
             case SUMMER -> CLIMATE_SUMMER;
