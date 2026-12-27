@@ -4,5 +4,6 @@ public enum DeathCause {
     ALIVE,
     STARVATION,
     DEHYDRATION,
-    PREDATION
+    PREDATION,
+    OLD_AGE
 }

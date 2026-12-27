@@ -211,7 +211,9 @@ public class World {
                 herbivoreInputs[18] = creature.isHidden() ? 1.0 : 0.0;
                 herbivoreInputs[19] = climate.getTemperature();
                 herbivoreInputs[20] = climate.getMoistureSignal();
-                herbivoreInputs[21] = 1.0; // Bias
+                herbivoreInputs[21] = creature.getStaminaRatio();
+                herbivoreInputs[22] = creature.getMaturityRatio();
+                herbivoreInputs[23] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(herbivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], HERBIVORE_MAX_TURN_RATE);
@@ -248,7 +250,9 @@ public class World {
                 carnivoreInputs[15] = creature.isHidden() ? 1.0 : 0.0;
                 carnivoreInputs[16] = climate.getTemperature();
                 carnivoreInputs[17] = climate.getMoistureSignal();
-                carnivoreInputs[18] = 1.0; // Bias
+                carnivoreInputs[18] = creature.getStaminaRatio();
+                carnivoreInputs[19] = creature.getMaturityRatio();
+                carnivoreInputs[20] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(carnivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], CARNIVORE_MAX_TURN_RATE);

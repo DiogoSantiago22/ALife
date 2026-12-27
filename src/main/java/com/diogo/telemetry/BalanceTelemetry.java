@@ -57,8 +57,10 @@ public final class BalanceTelemetry {
     private long herbDeathsStarvation;
     private long herbDeathsDehydration;
     private long herbDeathsPredation;
+    private long herbDeathsOldAge;
     private long carnDeathsStarvation;
     private long carnDeathsDehydration;
+    private long carnDeathsOldAge;
     private final long[] herbDeathsBySeason = new long[4];
     private final long[] herbPredationBySeason = new long[4];
     private final long[] carnDeathsBySeason = new long[4];
@@ -170,8 +172,10 @@ public final class BalanceTelemetry {
         herbDeathsStarvation = 0;
         herbDeathsDehydration = 0;
         herbDeathsPredation = 0;
+        herbDeathsOldAge = 0;
         carnDeathsStarvation = 0;
         carnDeathsDehydration = 0;
+        carnDeathsOldAge = 0;
         plantsEaten = 0;
         plantEnergyRaw = 0.0;
         plantEnergyTaken = 0.0;
@@ -300,13 +304,14 @@ public final class BalanceTelemetry {
             else if (cause == DeathCause.PREDATION) {
                 herbDeathsPredation++;
                 herbPredationBySeason[seasonIndex]++;
-            }
+            } else if (cause == DeathCause.OLD_AGE) herbDeathsOldAge++;
             if (currentHerbivores > 0) currentHerbivores--;
         } else {
             carnDeathsBySeason[seasonIndex]++;
             carnDeathsByWeather[weatherIndex]++;
             if (cause == DeathCause.STARVATION) carnDeathsStarvation++;
             else if (cause == DeathCause.DEHYDRATION) carnDeathsDehydration++;
+            else if (cause == DeathCause.OLD_AGE) carnDeathsOldAge++;
             if (currentCarnivores > 0) currentCarnivores--;
         }
     }
@@ -526,8 +531,10 @@ public final class BalanceTelemetry {
     public long getHerbDeathsStarvation() { return herbDeathsStarvation; }
     public long getHerbDeathsDehydration() { return herbDeathsDehydration; }
     public long getHerbDeathsPredation() { return herbDeathsPredation; }
+    public long getHerbDeathsOldAge() { return herbDeathsOldAge; }
     public long getCarnDeathsStarvation() { return carnDeathsStarvation; }
     public long getCarnDeathsDehydration() { return carnDeathsDehydration; }
+    public long getCarnDeathsOldAge() { return carnDeathsOldAge; }
     public int getMaxHerbivoreGeneration() { return maxHerbivoreGeneration; }
     public int getMaxCarnivoreGeneration() { return maxCarnivoreGeneration; }
 
@@ -601,9 +608,9 @@ public final class BalanceTelemetry {
                 minCarnivores, minCarnTick, peakCarnivores, peakCarnTick);
         appendFormat(report, "maxGen herb=%d carn=%d births herb=%d carn=%d%n",
                 maxHerbivoreGeneration, maxCarnivoreGeneration, herbBirths, carnBirths);
-        appendFormat(report, "deaths herb starvation=%d dehydration=%d predation=%d | carn starvation=%d dehydration=%d%n",
-                herbDeathsStarvation, herbDeathsDehydration, herbDeathsPredation,
-                carnDeathsStarvation, carnDeathsDehydration);
+        appendFormat(report, "deaths herb starvation=%d dehydration=%d predation=%d oldAge=%d | carn starvation=%d dehydration=%d oldAge=%d%n",
+                herbDeathsStarvation, herbDeathsDehydration, herbDeathsPredation, herbDeathsOldAge,
+                carnDeathsStarvation, carnDeathsDehydration, carnDeathsOldAge);
         appendFormat(report, "deathAge herb avg=%.2f max=%d | carn avg=%.2f max=%d%n",
                 average(deathAgeSum[HERBIVORE], deathCount[HERBIVORE]), maxAgeAtDeath[HERBIVORE],
                 average(deathAgeSum[CARNIVORE], deathCount[CARNIVORE]), maxAgeAtDeath[CARNIVORE]);

@@ -12,16 +12,19 @@ public class Carnivore extends Creature {
     private static final double MAX_HYDRATION = 100.0;
     private static final double THIRST_RATE = 0.045;
     private static final double DRINK_RATE = 4.0;
+    private static final double STAMINA_DRAIN = 2.1;
+    private static final double STAMINA_RECOVERY = 0.45;
+    private static final int MAX_AGE = 3600;
 
     public Carnivore(long id, double x, double y, double angle, double energy, Genome genome) {
         super(id, x, y, angle, energy, Diet.CARNIVORE, genome,
                 MAX_STOMACH_CAPACITY, DIGESTION_RATE, SATIETY_THRESHOLD_RATIO, DIGESTION_SLOWDOWN_FACTOR,
-                MAX_HYDRATION, THIRST_RATE, DRINK_RATE);
+                MAX_HYDRATION, THIRST_RATE, DRINK_RATE, STAMINA_DRAIN, STAMINA_RECOVERY, MAX_AGE);
     }
 
     @Override
     public Creature reproduce(double reproductionThreshold, long childId, Random random) {
-        if (getEnergy() >= reproductionThreshold) {
+        if (isAdult() && getEnergy() >= reproductionThreshold) {
             double splitEnergy = (getEnergy() * 0.5) - 25.0;
             if (splitEnergy <= 0.0) {
                 return null;

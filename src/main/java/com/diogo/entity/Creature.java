@@ -7,6 +7,8 @@ import com.diogo.world.BiomeType;
 import java.util.Random;
 
 public abstract class Creature {
+    public static final int MATURITY_AGE = 250;
+
     private final long id;
     private final Genome genome;
     private final Diet diet;
@@ -31,21 +33,29 @@ public abstract class Creature {
     private final double maxHydration;
     private final double thirstRate;
     private final double drinkRate;
+    private final double maxStamina = 100.0;
+    private double stamina = 100.0;
+    private final double staminaDrainRate;
+    private final double staminaRecoveryRate;
+    private final int maxAge;
+    private double lastMoveSpeed;
     private int generation = 1;
     private long parentId = 0L;
     private DeathCause deathCause = DeathCause.ALIVE;
 
     public Creature(long id, double x, double y, double angle, double energy, Diet diet, Genome genome,
                     double maxStomachCapacity, double digestionRate, double satietyThresholdRatio,
-                    double digestionSlowdownFactor, double maxHydration, double thirstRate, double drinkRate) {
+                    double digestionSlowdownFactor, double maxHydration, double thirstRate, double drinkRate,
+                    double staminaDrainRate, double staminaRecoveryRate, int maxAge) {
         if (maxStomachCapacity <= 0.0) {
             throw new IllegalArgumentException("maxStomachCapacity tem de ser > 0");
         }
         if (digestionRate < 0.0) {
             throw new IllegalArgumentException("digestionRate não pode ser negativa");
         }
-        if (maxHydration <= 0.0 || thirstRate < 0.0 || drinkRate < 0.0) {
-            throw new IllegalArgumentException("Os parâmetros de hidratação têm de ser válidos");
+        if (maxHydration <= 0.0 || thirstRate < 0.0 || drinkRate < 0.0
+                || staminaDrainRate < 0.0 || staminaRecoveryRate < 0.0 || maxAge <= 0) {
+            throw new IllegalArgumentException("Os parâmetros de hidratação, stamina e idade têm de ser válidos");
         }
 
         this.id = id;
@@ -80,17 +90,20 @@ public abstract class Creature {
         this.maxHydration = maxHydration;
         this.thirstRate = thirstRate;
         this.drinkRate = drinkRate;
+        this.staminaDrainRate = staminaDrainRate;
+        this.staminaRecoveryRate = staminaRecoveryRate;
+        this.maxAge = maxAge;
     }
 
     public boolean canEat() {
-        return stomachEnergy < (maxStomachCapacity * satietyThresholdRatio);
+        return stomachEnergy < (getEffectiveMaxStomach() * satietyThresholdRatio);
     }
 
     public double eat(double incomingEnergy) {
         if (!canEat() || incomingEnergy <= 0.0) {
             return 0.0;
         }
-        double freeSpace = maxStomachCapacity - stomachEnergy;
+        double freeSpace = getEffectiveMaxStomach() - stomachEnergy;
         double taken = Math.min(freeSpace, incomingEnergy);
         stomachEnergy += taken;
         return taken;
@@ -112,6 +125,7 @@ public abstract class Creature {
 
     public void move(double slowdownThreshold, double width, double height, BiomeType biome) {
         double effectiveSpeed = getEffectiveSpeed(slowdownThreshold, biome);
+        lastMoveSpeed = effectiveSpeed;
 
         double rawX = this.x + Math.cos(this.angle) * effectiveSpeed;
         double rawY = this.y + Math.sin(this.angle) * effectiveSpeed;
@@ -119,6 +133,11 @@ public abstract class Creature {
         this.x = ((rawX % width) + width) % width;
         this.y = ((rawY % height) + height) % height;
         this.age++;
+        if (throttle > 0.75 && stamina > 0.0) {
+            stamina = Math.max(0.0, stamina - staminaDrainRate * (throttle - 0.75));
+        } else if (throttle <= 0.75) {
+            stamina = Math.min(maxStamina, stamina + staminaRecoveryRate);
+        }
     }
 
     public void metabolism(double slowdownThreshold, BiomeType biome) {
@@ -127,9 +146,12 @@ public abstract class Creature {
 
     public void metabolism(double slowdownThreshold, BiomeType biome,
                            double climateMetabolicMult, double climateThirstMult, double temperature) {
-        double effectiveSpeed = getEffectiveSpeed(slowdownThreshold, biome);
-        double bodyCost = 0.03 * genome.getRadius();
-        double moveCost = 0.032 * effectiveSpeed * effectiveSpeed * biome.getMoveCostMultiplier();
+        if (age >= maxAge) {
+            die(DeathCause.OLD_AGE);
+            return;
+        }
+        double bodyCost = 0.03 * getEffectiveRadius();
+        double moveCost = 0.032 * lastMoveSpeed * lastMoveSpeed * biome.getMoveCostMultiplier();
         double coldSizeFactor = 1.0;
         if (temperature < 0.0) {
             double coldIntensity = -temperature;
@@ -139,9 +161,16 @@ public abstract class Creature {
             );
         }
 
+        double senescenceMultiplier = 1.0;
+        int senescenceStart = (int) (maxAge * 0.75);
+        if (age > senescenceStart) {
+            senescenceMultiplier += 0.5 * (age - senescenceStart) / (maxAge - senescenceStart);
+        }
+
         hydration = Math.max(0.0,
                 hydration - (thirstRate * biome.getThirstMultiplier() * climateThirstMult));
-        this.energy -= ((bodyCost + visionMetabolicCost) * climateMetabolicMult * coldSizeFactor)
+        this.energy -= ((bodyCost + visionMetabolicCost) * climateMetabolicMult
+                * coldSizeFactor * senescenceMultiplier)
                 + moveCost;
         if (hydration <= 0.0) {
             this.energy -= 0.6;
@@ -177,7 +206,7 @@ public abstract class Creature {
     }
 
     public boolean collidesWith(Creature other, double width, double height) {
-        return collidesWithPoint(other.getX(), other.getY(), other.getRadius(), width, height);
+        return collidesWithPoint(other.getX(), other.getY(), other.getEffectiveRadius(), width, height);
     }
 
     private boolean collidesWithPoint(double targetX, double targetY, double targetRadius,
@@ -192,7 +221,7 @@ public abstract class Creature {
         if (dy > halfH) dy -= height;
         else if (dy < -halfH) dy += height;
 
-        double radiusSum = genome.getRadius() + targetRadius;
+        double radiusSum = getEffectiveRadius() + targetRadius;
         return (dx * dx + dy * dy) <= (radiusSum * radiusSum);
     }
 
@@ -204,6 +233,9 @@ public abstract class Creature {
         speed *= biome.getSpeedMultiplier();
         if (hydration <= 25.0) {
             speed *= 0.7;
+        }
+        if (stamina <= 5.0) {
+            speed *= 0.65;
         }
         // A penalização digestiva varia consoante a espécie
         double digestionMultiplier = 1.0 - (digestionSlowdownFactor * getStomachRatio());
@@ -294,7 +326,7 @@ public abstract class Creature {
     // Getters de digestão
     public double getStomachEnergy() { return stomachEnergy; }
     public double getMaxStomachCapacity() { return maxStomachCapacity; }
-    public double getStomachRatio() { return stomachEnergy / maxStomachCapacity; }
+    public double getStomachRatio() { return stomachEnergy / getEffectiveMaxStomach(); }
     public double getDigestionRate() { return digestionRate; }
     public double getSatietyThresholdRatio() { return satietyThresholdRatio; }
     public double getDigestionSlowdownFactor() { return digestionSlowdownFactor; }
@@ -305,4 +337,16 @@ public abstract class Creature {
     public double getMaxHydration() { return maxHydration; }
     public double getHydrationRatio() { return hydration / maxHydration; }
     public boolean isDehydrated() { return hydration <= 0.0; }
+    public double getStamina() { return stamina; }
+    public double getMaxStamina() { return maxStamina; }
+    public double getStaminaRatio() { return stamina / maxStamina; }
+    public double getMaturityRatio() { return Math.clamp((double) age / MATURITY_AGE, 0.0, 1.0); }
+    public boolean isAdult() { return age >= MATURITY_AGE; }
+    public int getMaxAge() { return maxAge; }
+    public double getEffectiveRadius() {
+        return genome.getRadius() * (0.55 + 0.45 * getMaturityRatio());
+    }
+    public double getEffectiveMaxStomach() {
+        return maxStomachCapacity * (0.55 + 0.45 * getMaturityRatio());
+    }
 }

@@ -439,11 +439,12 @@ public class SimulationFrame extends JFrame {
         BalanceTelemetry balance = world.getBalanceTelemetry();
         maxGenerationLabel.setText(String.format("MAX GEN   : H=%d | C=%d",
                 balance.getMaxHerbivoreGeneration(), balance.getMaxCarnivoreGeneration()));
-        herbDeathsLabel.setText(String.format("DEATHS H  : P=%d S=%d D=%d",
+        herbDeathsLabel.setText(String.format("DEATHS H  : P=%d S=%d D=%d O=%d",
                 balance.getHerbDeathsPredation(), balance.getHerbDeathsStarvation(),
-                balance.getHerbDeathsDehydration()));
-        carnDeathsLabel.setText(String.format("DEATHS C  : S=%d D=%d",
-                balance.getCarnDeathsStarvation(), balance.getCarnDeathsDehydration()));
+                balance.getHerbDeathsDehydration(), balance.getHerbDeathsOldAge()));
+        carnDeathsLabel.setText(String.format("DEATHS C  : S=%d D=%d O=%d",
+                balance.getCarnDeathsStarvation(), balance.getCarnDeathsDehydration(),
+                balance.getCarnDeathsOldAge()));
 
         updateInspector(canvas.getSelectedCreature());
     }
@@ -460,10 +461,11 @@ public class SimulationFrame extends JFrame {
         String stealthStatus = c.isHidden() ? "HIDDEN" : "VISIBLE";
         double displayEnergy = Math.max(0.0, c.getEnergy());
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Gen     : %d (Parent #%d)<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Stage   : %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Stamina : %.0f%%<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d / %d<br>Gen     : %d (Parent #%d)<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
+                c.isAdult() ? "ADULT" : "JUVENILE",
                 displayEnergy,
                 c.getStomachEnergy(),
                 c.getMaxStomachCapacity(),
@@ -471,11 +473,13 @@ public class SimulationFrame extends JFrame {
                 c.getHydration(),
                 c.getMaxHydration(),
                 c.getHydrationRatio() * 100.0,
+                c.getStaminaRatio() * 100.0,
                 world.getBiomeAt(c.getX(), c.getY()).name(),
                 waterStatus,
                 stealthStatus,
                 c.getBaseSpeed(),
                 c.getAge(),
+                c.getMaxAge(),
                 c.getGeneration(),
                 c.getParentId(),
                 c.getFrontRadius(),
