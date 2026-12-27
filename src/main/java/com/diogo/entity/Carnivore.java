@@ -7,11 +7,15 @@ public class Carnivore extends Creature {
     // Presa dá mais energia de uma vez, estômago maior e digestão mais lenta
     private static final double MAX_STOMACH_CAPACITY = 90.0;
     private static final double DIGESTION_RATE = 0.70;
-    private static final double SATIETY_THRESHOLD_RATIO = 0.10; // só volta a caçar abaixo de 13.5 (~60-70 ticks de pausa!)
+    private static final double SATIETY_THRESHOLD_RATIO = 0.10; // só volta a caçar abaixo de 9.0
+    private static final double MAX_HYDRATION = 100.0;
+    private static final double THIRST_RATE = 0.045;
+    private static final double DRINK_RATE = 4.0;
 
     public Carnivore(long id, double x, double y, double angle, double energy, Genome genome) {
         super(id, x, y, angle, energy, Diet.CARNIVORE, genome,
-                MAX_STOMACH_CAPACITY, DIGESTION_RATE, SATIETY_THRESHOLD_RATIO);
+                MAX_STOMACH_CAPACITY, DIGESTION_RATE, SATIETY_THRESHOLD_RATIO,
+                MAX_HYDRATION, THIRST_RATE, DRINK_RATE);
     }
 
     @Override

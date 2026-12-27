@@ -2,6 +2,7 @@ package com.diogo.entity;
 
 import com.diogo.entity.sensor.SensorHit;
 import com.diogo.genetics.Genome;
+import com.diogo.world.BiomeType;
 
 import java.util.Random;
 
@@ -24,14 +25,22 @@ public abstract class Creature {
     private final double maxStomachCapacity;
     private final double digestionRate;
     private final double satietyThresholdRatio;
+    private double hydration;
+    private final double maxHydration;
+    private final double thirstRate;
+    private final double drinkRate;
 
     public Creature(long id, double x, double y, double angle, double energy, Diet diet, Genome genome,
-                    double maxStomachCapacity, double digestionRate, double satietyThresholdRatio) {
+                    double maxStomachCapacity, double digestionRate, double satietyThresholdRatio,
+                    double maxHydration, double thirstRate, double drinkRate) {
         if (maxStomachCapacity <= 0.0) {
             throw new IllegalArgumentException("maxStomachCapacity tem de ser > 0");
         }
         if (digestionRate < 0.0) {
             throw new IllegalArgumentException("digestionRate não pode ser negativa");
+        }
+        if (maxHydration <= 0.0 || thirstRate < 0.0 || drinkRate < 0.0) {
+            throw new IllegalArgumentException("Os parâmetros de hidratação têm de ser válidos");
         }
 
         this.id = id;
@@ -61,6 +70,10 @@ public abstract class Creature {
         this.maxStomachCapacity = maxStomachCapacity;
         this.digestionRate = digestionRate;
         this.satietyThresholdRatio = Math.clamp(satietyThresholdRatio, 0.0, 1.0);
+        this.hydration = maxHydration;
+        this.maxHydration = maxHydration;
+        this.thirstRate = thirstRate;
+        this.drinkRate = drinkRate;
     }
 
     public boolean canEat() {
@@ -91,8 +104,8 @@ public abstract class Creature {
         this.throttle = Math.clamp((throttleSignal + 1.0) * 0.5, 0.0, 1.0);
     }
 
-    public void move(double slowdownThreshold, double width, double height) {
-        double effectiveSpeed = getEffectiveSpeed(slowdownThreshold);
+    public void move(double slowdownThreshold, double width, double height, BiomeType biome) {
+        double effectiveSpeed = getEffectiveSpeed(slowdownThreshold, biome);
 
         double rawX = this.x + Math.cos(this.angle) * effectiveSpeed;
         double rawY = this.y + Math.sin(this.angle) * effectiveSpeed;
@@ -102,16 +115,24 @@ public abstract class Creature {
         this.age++;
     }
 
-    public void metabolism(double slowdownThreshold) {
-        double effectiveSpeed = getEffectiveSpeed(slowdownThreshold);
+    public void metabolism(double slowdownThreshold, BiomeType biome) {
+        double effectiveSpeed = getEffectiveSpeed(slowdownThreshold, biome);
         double bodyCost = 0.03 * genome.getRadius();
-        double moveCost = 0.032 * effectiveSpeed * effectiveSpeed;
+        double moveCost = 0.032 * effectiveSpeed * effectiveSpeed * biome.getMoveCostMultiplier();
 
+        hydration = Math.max(0.0, hydration - (thirstRate * biome.getThirstMultiplier()));
         this.energy -= (bodyCost + visionMetabolicCost + moveCost);
+        if (hydration <= 0.0) {
+            this.energy -= 0.6;
+        }
 
         if (this.energy <= 0) {
             die();
         }
+    }
+
+    public void drink() {
+        hydration = Math.min(maxHydration, hydration + drinkRate);
     }
 
     public abstract Creature reproduce(double reproductionThreshold, long childId, Random random);
@@ -144,10 +165,14 @@ public abstract class Creature {
         return (dx * dx + dy * dy) <= (radiusSum * radiusSum);
     }
 
-    private double getEffectiveSpeed(double slowdownThreshold) {
+    private double getEffectiveSpeed(double slowdownThreshold, BiomeType biome) {
         double speed = genome.getBaseSpeed() * throttle;
         if (energy <= slowdownThreshold) {
             speed *= 0.5;
+        }
+        speed *= biome.getSpeedMultiplier();
+        if (hydration <= 25.0) {
+            speed *= 0.7;
         }
         // Letargia digestiva: até -30% de velocidade com o estômago cheio
         double digestionMultiplier = 1.0 - (0.3 * getStomachRatio());
@@ -213,4 +238,8 @@ public abstract class Creature {
     public double getStomachRatio() { return stomachEnergy / maxStomachCapacity; }
     public double getDigestionRate() { return digestionRate; }
     public boolean isDigesting() { return stomachEnergy > 0.0; }
+    public double getHydration() { return hydration; }
+    public double getMaxHydration() { return maxHydration; }
+    public double getHydrationRatio() { return hydration / maxHydration; }
+    public boolean isDehydrated() { return hydration <= 0.0; }
 }

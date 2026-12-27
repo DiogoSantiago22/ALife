@@ -10,6 +10,8 @@ import java.util.Random;
 
 public class World {
     private static final double GRID_CELL_SIZE = 125.0; // Divide 1000x1000 em 8x8 células exatas
+    private static final double TERRAIN_CELL_SIZE = 25.0;
+    private static final double WATER_SENSE_RADIUS = 240.0;
 
     private final double width;
     private final double height;
@@ -29,12 +31,15 @@ public class World {
     private final double predatorAbsorptionRate;
     private final Random random;
     private final SpatialGrid grid;
+    private final TerrainMap terrain;
 
     // Buffers reutilizáveis para zero-allocation
     private final SensorHit plantHit = new SensorHit();
     private final SensorHit creatureHit = new SensorHit();
+    private final SensorHit waterHit = new SensorHit();
     private final double[] herbivoreInputs = new double[Genome.HERBIVORE_INPUTS];
     private final double[] carnivoreInputs = new double[Genome.CARNIVORE_INPUTS];
+    private final double[] spawnPosBuffer = new double[2];
 
     // Acumuladores primitivos para flocking (zero-allocation)
     private double flockSumDx;
@@ -60,6 +65,7 @@ public class World {
         this.predatorAbsorptionRate = predatorAbsorptionRate;
         this.random = new Random(123);
         this.grid = new SpatialGrid(width, height, GRID_CELL_SIZE);
+        this.terrain = new TerrainMap(width, height, TERRAIN_CELL_SIZE);
     }
 
     public void init(int initialPlants, int initialHerbivores, int initialCarnivores) {
@@ -76,9 +82,13 @@ public class World {
         for (int i = 0; i < creatures.size(); i++) {
             Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
+            BiomeType biome = terrain.getBiomeAt(creature.getX(), creature.getY());
+            if (terrain.isNearWater(creature.getX(), creature.getY())) {
+                creature.drink();
+            }
             creature.digest();
-            creature.move(slowdownThreshold, width, height);
-            creature.metabolism(slowdownThreshold);
+            creature.move(slowdownThreshold, width, height, biome);
+            creature.metabolism(slowdownThreshold, biome);
         }
 
         handleFeeding();
@@ -146,9 +156,11 @@ public class World {
                 fillSensorInputs(herbivoreInputs, 0, plantHit, frontR, dirX, dirY);
                 fillSensorInputs(herbivoreInputs, 3, creatureHit, frontR, dirX, dirY);
                 fillFlockInputs(herbivoreInputs, 6, proxR, proxRSq, dirX, dirY);
-                herbivoreInputs[9] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
-                herbivoreInputs[10] = creature.getStomachRatio();
-                herbivoreInputs[11] = 1.0; // Bias
+                fillWaterInputs(herbivoreInputs, 9, creature, dirX, dirY);
+                herbivoreInputs[12] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
+                herbivoreInputs[13] = creature.getStomachRatio();
+                herbivoreInputs[14] = creature.getHydrationRatio();
+                herbivoreInputs[15] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(herbivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
@@ -175,9 +187,11 @@ public class World {
 
                 fillSensorInputs(carnivoreInputs, 0, creatureHit, frontR, dirX, dirY);
                 fillFlockInputs(carnivoreInputs, 3, proxR, proxRSq, dirX, dirY);
-                carnivoreInputs[6] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
-                carnivoreInputs[7] = creature.getStomachRatio();
-                carnivoreInputs[8] = 1.0; // Bias
+                fillWaterInputs(carnivoreInputs, 6, creature, dirX, dirY);
+                carnivoreInputs[9] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
+                carnivoreInputs[10] = creature.getStomachRatio();
+                carnivoreInputs[11] = creature.getHydrationRatio();
+                carnivoreInputs[12] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(carnivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
@@ -229,6 +243,18 @@ public class World {
             buffer[offset + 1] = 0.0;
             buffer[offset + 2] = 0.0;
         }
+    }
+
+    private void fillWaterInputs(double[] buffer, int offset, Creature creature,
+                                 double dirX, double dirY) {
+        if (terrain.isNearWater(creature.getX(), creature.getY())) {
+            buffer[offset] = 1.0;
+            buffer[offset + 1] = 0.0;
+            buffer[offset + 2] = 0.0;
+            return;
+        }
+        terrain.findNearestWater(creature.getX(), creature.getY(), WATER_SENSE_RADIUS, waterHit);
+        fillSensorInputs(buffer, offset, waterHit, WATER_SENSE_RADIUS, dirX, dirY);
     }
 
     private void fillFlockInputs(double[] buffer, int offset, double proximityRadius,
@@ -333,19 +359,39 @@ public class World {
     }
 
     private void spawnPlant() {
-        plants.add(new Plant(random.nextDouble(width), random.nextDouble(height), 25.0, 2.0));
+        int cellIndex = terrain.samplePlantCellIndex(random);
+        int col = cellIndex % terrain.getCols();
+        int row = cellIndex / terrain.getCols();
+        double cellX = col * TERRAIN_CELL_SIZE;
+        double cellY = row * TERRAIN_CELL_SIZE;
+        double cellWidth = Math.min(TERRAIN_CELL_SIZE, width - cellX);
+        double cellHeight = Math.min(TERRAIN_CELL_SIZE, height - cellY);
+        plants.add(new Plant(cellX + random.nextDouble(cellWidth),
+                cellY + random.nextDouble(cellHeight), 25.0, 2.0));
     }
 
     private void spawnHerbivore() {
         Genome genome = Genome.createHerbivore(random);
-        creatures.add(new Herbivore(nextEntityId++, random.nextDouble(width), random.nextDouble(height),
+        findLandSpawnPosition();
+        creatures.add(new Herbivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
                 random.nextDouble(Math.PI * 2), 115.0, genome));
     }
 
     private void spawnCarnivore() {
         Genome genome = Genome.createCarnivore(random);
-        creatures.add(new Carnivore(nextEntityId++, random.nextDouble(width), random.nextDouble(height),
+        findLandSpawnPosition();
+        creatures.add(new Carnivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
                 random.nextDouble(Math.PI * 2), 110.0, genome));
+    }
+
+    private void findLandSpawnPosition() {
+        for (int attempt = 0; attempt < 50; attempt++) {
+            spawnPosBuffer[0] = random.nextDouble(width);
+            spawnPosBuffer[1] = random.nextDouble(height);
+            if (terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) != BiomeType.WATER) {
+                return;
+            }
+        }
     }
 
     private void rebuildGrid() {
@@ -368,4 +414,6 @@ public class World {
     public double getGridCellSize() { return grid.getCellSize(); }
     public int getGridCols() { return grid.getCols(); }
     public int getGridRows() { return grid.getRows(); }
+    public TerrainMap getTerrain() { return terrain; }
+    public BiomeType getBiomeAt(double x, double y) { return terrain.getBiomeAt(x, y); }
 }

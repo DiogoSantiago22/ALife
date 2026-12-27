@@ -199,10 +199,15 @@ public class SimulationFrame extends JFrame {
                 String.format("Spatial Hash Grid (%dx%d)", world.getGridCols(), world.getGridRows()), true);
         gridCheck.addActionListener(e -> canvas.setShowGrid(gridCheck.isSelected()));
 
+        JCheckBox terrainCheck = createCheckBox("Terrain Biomes", true);
+        terrainCheck.addActionListener(e -> canvas.setShowTerrain(terrainCheck.isSelected()));
+
         JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
         conesCheck.addActionListener(e -> canvas.setShowAllVisionCones(conesCheck.isSelected()));
 
         sidebar.add(gridCheck);
+        sidebar.add(Box.createVerticalStrut(4));
+        sidebar.add(terrainCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(conesCheck);
         sidebar.add(createDivider());
@@ -355,8 +360,9 @@ public class SimulationFrame extends JFrame {
             return;
         }
         String status = c.isAlive() ? "<span style='color:#4ADE80'>ALIVE</span>" : "<span style='color:#F87171'>DECEASED</span>";
+        String waterStatus = world.getTerrain().isNearWater(c.getX(), c.getY()) ? "NEAR" : "FAR";
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
@@ -364,6 +370,11 @@ public class SimulationFrame extends JFrame {
                 c.getStomachEnergy(),
                 c.getMaxStomachCapacity(),
                 c.getStomachRatio() * 100.0,
+                c.getHydration(),
+                c.getMaxHydration(),
+                c.getHydrationRatio() * 100.0,
+                world.getBiomeAt(c.getX(), c.getY()).name(),
+                waterStatus,
                 c.getBaseSpeed(),
                 c.getAge(),
                 c.getFrontRadius(),

@@ -3,6 +3,8 @@ package com.diogo.ui;
 import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
+import com.diogo.world.BiomeType;
+import com.diogo.world.TerrainMap;
 import com.diogo.world.World;
 
 import javax.swing.*;
@@ -12,6 +14,7 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -24,15 +27,19 @@ public class WorldCanvas extends JPanel {
     private static final Color CARNIVORE_COLOR = new Color(248, 113, 113);
     private static final Color SELECTION_RING = new Color(250, 204, 21);
     private static final Color DIGESTION_RING = new Color(251, 191, 36, 175);
+    private static final Color HYDRATION_RING = new Color(56, 189, 248, 190);
 
     private World world;
+    private BufferedImage terrainImage;
     private Creature selectedCreature;
     private boolean showGrid = true;
+    private boolean showTerrain = true;
     private boolean showAllVisionCones = false;
     private Consumer<Creature> onSelectionChanged;
 
     public WorldCanvas(World world) {
         this.world = world;
+        this.terrainImage = createTerrainImage(world.getTerrain());
         setBackground(BG_COLOR);
         setDoubleBuffered(true);
 
@@ -46,6 +53,7 @@ public class WorldCanvas extends JPanel {
 
     public void setWorld(World world) {
         this.world = world;
+        this.terrainImage = createTerrainImage(world.getTerrain());
         this.selectedCreature = null;
         if (onSelectionChanged != null) {
             onSelectionChanged.accept(null);
@@ -55,6 +63,11 @@ public class WorldCanvas extends JPanel {
 
     public void setShowGrid(boolean showGrid) {
         this.showGrid = showGrid;
+        repaint();
+    }
+
+    public void setShowTerrain(boolean showTerrain) {
+        this.showTerrain = showTerrain;
         repaint();
     }
 
@@ -139,6 +152,14 @@ public class WorldCanvas extends JPanel {
         g2.setColor(new Color(21, 24, 30));
         g2.fillRect(0, 0, (int) w, (int) h);
 
+        if (showTerrain && terrainImage != null) {
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.drawImage(terrainImage, 0, 0, (int) w, (int) h, null);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        }
+
         if (showGrid) {
             drawSpatialGrid(g2, w, h, world.getGridCellSize());
         }
@@ -182,6 +203,28 @@ public class WorldCanvas extends JPanel {
         g2.drawRect(0, 0, (int) w, (int) h);
 
         g2.dispose();
+    }
+
+    private BufferedImage createTerrainImage(TerrainMap terrain) {
+        if (terrain == null) return null;
+        int cols = terrain.getCols();
+        int rows = terrain.getRows();
+        BufferedImage image = new BufferedImage(cols, rows, BufferedImage.TYPE_INT_RGB);
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                image.setRGB(col, row, getBiomeColor(terrain.getBiomeAtCell(row * cols + col)).getRGB());
+            }
+        }
+        return image;
+    }
+
+    private Color getBiomeColor(BiomeType biome) {
+        return switch (biome) {
+            case WATER -> new Color(24, 51, 72);
+            case FERTILE -> new Color(37, 67, 48);
+            case PLAINS -> new Color(55, 59, 43);
+            case DESERT -> new Color(78, 60, 42);
+        };
     }
 
     private void drawSpatialGrid(Graphics2D g2, double w, double h, double cellSize) {
@@ -257,6 +300,14 @@ public class WorldCanvas extends JPanel {
             cg.setStroke(new BasicStroke(1.2f));
             cg.draw(new Arc2D.Double(-digestR, -digestR, digestR * 2.0, digestR * 2.0,
                     90.0, -360.0 * ratio, Arc2D.OPEN));
+        }
+
+        if (c.getHydrationRatio() < 0.35) {
+            double hydrationR = r + 4.0;
+            cg.setColor(HYDRATION_RING);
+            cg.setStroke(new BasicStroke(1.5f));
+            cg.draw(new Arc2D.Double(-hydrationR, -hydrationR, hydrationR * 2.0, hydrationR * 2.0,
+                    35.0, 290.0, Arc2D.OPEN));
         }
 
         if (isSelected) {
