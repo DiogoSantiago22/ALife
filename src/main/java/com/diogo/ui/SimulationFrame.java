@@ -3,6 +3,7 @@ package com.diogo.ui;
 import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
+import com.diogo.telemetry.BalanceTelemetry;
 import com.diogo.world.Season;
 import com.diogo.world.World;
 import com.diogo.world.WeatherState;
@@ -12,7 +13,9 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.MatteBorder;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.awt.datatransfer.StringSelection;
 import java.util.List;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 public class SimulationFrame extends JFrame {
@@ -50,13 +53,19 @@ public class SimulationFrame extends JFrame {
     private JLabel herbivoresStatLabel;
     private JLabel carnivoresStatLabel;
     private JLabel totalEnergyLabel;
+    private JLabel maxGenerationLabel;
+    private JLabel herbDeathsLabel;
+    private JLabel carnDeathsLabel;
     private JLabel inspectorLabel;
+    private JLabel chartSectionTitle;
     private JButton playPauseButton;
+    private JButton copyDataButton;
+    private Timer copyResetTimer;
 
     public SimulationFrame(Supplier<World> worldFactory) {
         this.worldFactory = worldFactory;
         this.world = worldFactory.get();
-        this.history = new SimulationHistory(280);
+        this.history = new SimulationHistory(480);
         this.canvas = new WorldCanvas(world);
         this.chartPanel = new PopulationChartPanel(history);
 
@@ -153,7 +162,15 @@ public class SimulationFrame extends JFrame {
         btnRow.add(stepButton);
         btnRow.add(resetButton);
         sidebar.add(btnRow);
-        sidebar.add(Box.createVerticalStrut(12));
+
+        copyDataButton = createActionButton("COPY DATA");
+        copyDataButton.setPreferredSize(new Dimension(112, 24));
+        copyDataButton.setMaximumSize(new Dimension(112, 24));
+        copyDataButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        copyDataButton.addActionListener(e -> copyReportToClipboard());
+        sidebar.add(Box.createVerticalStrut(5));
+        sidebar.add(copyDataButton);
+        sidebar.add(Box.createVerticalStrut(7));
 
         JLabel speedLabel = createMonoLabel("SPEED: 2 TICKS / FRAME", TEXT_MUTED, 11);
         speedLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -179,6 +196,9 @@ public class SimulationFrame extends JFrame {
         herbivoresStatLabel = createMonoLabel("", ACCENT_BLUE, 12);
         carnivoresStatLabel = createMonoLabel("", ACCENT_RED, 12);
         totalEnergyLabel = createMonoLabel("", TEXT_MUTED, 12);
+        maxGenerationLabel = createMonoLabel("", TEXT_MUTED, 10);
+        herbDeathsLabel = createMonoLabel("", ACCENT_BLUE, 10);
+        carnDeathsLabel = createMonoLabel("", ACCENT_RED, 10);
 
         sidebar.add(plantsStatLabel);
         sidebar.add(Box.createVerticalStrut(6));
@@ -187,15 +207,20 @@ public class SimulationFrame extends JFrame {
         sidebar.add(carnivoresStatLabel);
         sidebar.add(Box.createVerticalStrut(8));
         sidebar.add(totalEnergyLabel);
+        sidebar.add(maxGenerationLabel);
+        sidebar.add(herbDeathsLabel);
+        sidebar.add(carnDeathsLabel);
         sidebar.add(createDivider());
 
         // 3. Gráfico Histórico Lotka-Volterra
-        sidebar.add(createSectionTitle("POPULATION DYNAMICS (CARN. x5)"));
-        sidebar.add(Box.createVerticalStrut(8));
+        chartSectionTitle = createSectionTitle("POPULATION DYNAMICS (CARN. x5)");
+        sidebar.add(chartSectionTitle);
+        sidebar.add(Box.createVerticalStrut(4));
 
+        chartPanel.setModeChangedListener(this::updateChartSectionTitle);
         chartPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        chartPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 155));
-        chartPanel.setPreferredSize(new Dimension(300, 155));
+        chartPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
+        chartPanel.setPreferredSize(new Dimension(300, 130));
         sidebar.add(chartPanel);
         sidebar.add(createDivider());
 
@@ -319,14 +344,48 @@ public class SimulationFrame extends JFrame {
     private void recordSample() {
         int hCount = 0;
         int cCount = 0;
+        double hSpeed = 0.0, cSpeed = 0.0;
+        double hRadius = 0.0, cRadius = 0.0;
+        double hVision = 0.0, cVision = 0.0;
         List<Creature> creatures = world.getCreatures();
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
             if (!c.isAlive()) continue;
-            if (c.getDiet() == Diet.HERBIVORE) hCount++;
-            else if (c.getDiet() == Diet.CARNIVORE) cCount++;
+            if (c.getDiet() == Diet.HERBIVORE) {
+                hCount++;
+                hSpeed += c.getBaseSpeed();
+                hRadius += c.getRadius();
+                hVision += c.getFrontRadius();
+            } else if (c.getDiet() == Diet.CARNIVORE) {
+                cCount++;
+                cSpeed += c.getBaseSpeed();
+                cRadius += c.getRadius();
+                cVision += c.getFrontRadius();
+            }
         }
-        history.record(world.getPlants().size(), hCount, cCount);
+        history.record(world.getPlants().size(), hCount, cCount,
+                hCount == 0 ? 0.0 : hSpeed / hCount,
+                cCount == 0 ? 0.0 : cSpeed / cCount,
+                hCount == 0 ? 0.0 : hRadius / hCount,
+                cCount == 0 ? 0.0 : cRadius / cCount,
+                hCount == 0 ? 0.0 : hVision / hCount,
+                cCount == 0 ? 0.0 : cVision / cCount);
+    }
+
+    private void copyReportToClipboard() {
+        String report = world.getBalanceTelemetry().buildReport(world);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(report), null);
+        copyDataButton.setText("COPIED!");
+        if (copyResetTimer != null) {
+            copyResetTimer.stop();
+        }
+        copyResetTimer = new Timer(1500, e -> copyDataButton.setText("COPY DATA"));
+        copyResetTimer.setRepeats(false);
+        copyResetTimer.start();
+    }
+
+    private void updateChartSectionTitle(int mode) {
+        chartSectionTitle.setText(chartPanel.getModeTitle(mode));
     }
 
     private void refreshTelemetry() {
@@ -377,6 +436,14 @@ public class SimulationFrame extends JFrame {
         carnivoresStatLabel.setText(String.format("CARNIVORES : %4d (v=%.2f | E=%.0f)",
                 nCarn, nCarn > 0 ? cSpeedSum / nCarn : 0.0, nCarn > 0 ? cEnergySum / nCarn : 0.0));
         totalEnergyLabel.setText(String.format("SYS ENERGY : %.0f", totalEnergy));
+        BalanceTelemetry balance = world.getBalanceTelemetry();
+        maxGenerationLabel.setText(String.format("MAX GEN   : H=%d | C=%d",
+                balance.getMaxHerbivoreGeneration(), balance.getMaxCarnivoreGeneration()));
+        herbDeathsLabel.setText(String.format("DEATHS H  : P=%d S=%d D=%d",
+                balance.getHerbDeathsPredation(), balance.getHerbDeathsStarvation(),
+                balance.getHerbDeathsDehydration()));
+        carnDeathsLabel.setText(String.format("DEATHS C  : S=%d D=%d",
+                balance.getCarnDeathsStarvation(), balance.getCarnDeathsDehydration()));
 
         updateInspector(canvas.getSelectedCreature());
     }
@@ -386,12 +453,14 @@ public class SimulationFrame extends JFrame {
             inspectorLabel.setText("<html><span style='color:#8B949E'>Click any creature on the map<br>to inspect vision & metrics.</span></html>");
             return;
         }
-        String status = c.isAlive() ? "<span style='color:#4ADE80'>ALIVE</span>" : "<span style='color:#F87171'>DECEASED</span>";
+        String status = c.isAlive()
+                ? "<span style='color:#4ADE80'>ALIVE</span>"
+                : "<span style='color:#F87171'>DECEASED (" + c.getDeathCause() + ")</span>";
         String waterStatus = world.getTerrain().isNearWater(c.getX(), c.getY()) ? "NEAR" : "FAR";
         String stealthStatus = c.isHidden() ? "HIDDEN" : "VISIBLE";
         double displayEnergy = Math.max(0.0, c.getEnergy());
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Gen     : %d (Parent #%d)<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
@@ -407,6 +476,8 @@ public class SimulationFrame extends JFrame {
                 stealthStatus,
                 c.getBaseSpeed(),
                 c.getAge(),
+                c.getGeneration(),
+                c.getParentId(),
                 c.getFrontRadius(),
                 Math.toDegrees(c.getFrontHalfAngle() * 2.0),
                 c.getX(),
@@ -454,8 +525,8 @@ public class SimulationFrame extends JFrame {
     private Component createDivider() {
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.setOpaque(false);
-        wrapper.setBorder(new EmptyBorder(12, 0, 12, 0));
-        wrapper.setMaximumSize(new Dimension(Integer.MAX_VALUE, 25));
+        wrapper.setBorder(new EmptyBorder(8, 0, 8, 0));
+        wrapper.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
         wrapper.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JSeparator sep = new JSeparator();
@@ -466,77 +537,195 @@ public class SimulationFrame extends JFrame {
     }
 
     private static class PopulationChartPanel extends JPanel {
+        private static final int MODE_POP = 0;
+        private static final int MODE_SPEED = 1;
+        private static final int MODE_SIZE = 2;
+        private static final int MODE_VISION = 3;
+
         private final SimulationHistory history;
+        private final JButton[] modeButtons = new JButton[4];
+        private final ChartPlot plot;
+        private int mode = MODE_POP;
+        private IntConsumer modeChangedListener;
 
         PopulationChartPanel(SimulationHistory history) {
             this.history = history;
+            setLayout(new BorderLayout(0, 3));
             setBackground(new Color(17, 19, 23));
             setBorder(BorderFactory.createLineBorder(BORDER_COLOR));
+
+            JPanel controls = new JPanel(new GridLayout(1, 4, 3, 0));
+            controls.setOpaque(false);
+            addModeButton(controls, "POP", MODE_POP);
+            addModeButton(controls, "SPEED", MODE_SPEED);
+            addModeButton(controls, "SIZE", MODE_SIZE);
+            addModeButton(controls, "VISION", MODE_VISION);
+            add(controls, BorderLayout.NORTH);
+
+            plot = new ChartPlot();
+            add(plot, BorderLayout.CENTER);
+            updateModeButtons();
         }
 
-        @Override
-        protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-            int n = history.size();
-            if (n < 2) return;
+        private void addModeButton(JPanel controls, String title, int buttonMode) {
+            JButton button = new JButton(title);
+            button.setFont(new Font(Font.MONOSPACED, Font.BOLD, 9));
+            button.setMargin(new Insets(1, 2, 1, 2));
+            button.setFocusPainted(false);
+            button.addActionListener(e -> setMode(buttonMode));
+            modeButtons[buttonMode] = button;
+            controls.add(button);
+        }
 
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
-            int w = getWidth();
-            int h = getHeight();
-            int pad = 8;
-
-            int maxVal = 100;
-            for (int i = 0; i < n; i++) {
-                maxVal = Math.max(maxVal, history.getPlants(i));
-                maxVal = Math.max(maxVal, history.getHerbivores(i));
-                maxVal = Math.max(maxVal, history.getCarnivores(i) * 5);
+        private void setMode(int mode) {
+            this.mode = mode;
+            updateModeButtons();
+            if (modeChangedListener != null) {
+                modeChangedListener.accept(mode);
             }
-
-            g2.setColor(new Color(30, 35, 42));
-            g2.drawLine(pad, h / 2, w - pad, h / 2);
-
-            drawSeries(g2, ACCENT_GREEN, n, w, h, pad, maxVal, false);
-            drawSeries(g2, ACCENT_BLUE, n, w, h, pad, maxVal, true);
-            drawCarnivoreSeries(g2, ACCENT_RED, n, w, h, pad, maxVal);
-
-            g2.setColor(TEXT_MUTED);
-            g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 10));
-            g2.drawString("MAX: " + maxVal, pad + 2, pad + 10);
-
-            g2.dispose();
+            plot.repaint();
         }
 
-        private void drawSeries(Graphics2D g2, Color color, int n, int w, int h, int pad, int maxVal, boolean isHerb) {
-            g2.setColor(color);
-            g2.setStroke(new BasicStroke(1.5f));
-            double stepX = (double) (w - 2 * pad) / (n - 1);
-
-            for (int i = 1; i < n; i++) {
-                int v1 = isHerb ? history.getHerbivores(i - 1) : history.getPlants(i - 1);
-                int v2 = isHerb ? history.getHerbivores(i) : history.getPlants(i);
-                int x1 = (int) (pad + (i - 1) * stepX);
-                int y1 = (int) (h - pad - ((double) v1 / maxVal) * (h - 2 * pad));
-                int x2 = (int) (pad + i * stepX);
-                int y2 = (int) (h - pad - ((double) v2 / maxVal) * (h - 2 * pad));
-                g2.drawLine(x1, y1, x2, y2);
+        private void updateModeButtons() {
+            for (int i = 0; i < modeButtons.length; i++) {
+                modeButtons[i].setForeground(i == mode ? TEXT_PRIMARY : TEXT_MUTED);
+                modeButtons[i].setBackground(i == mode ? new Color(45, 59, 73) : new Color(31, 35, 41));
             }
         }
 
-        private void drawCarnivoreSeries(Graphics2D g2, Color color, int n, int w, int h, int pad, int maxVal) {
-            g2.setColor(color);
-            g2.setStroke(new BasicStroke(1.6f));
-            double stepX = (double) (w - 2 * pad) / (n - 1);
+        void setModeChangedListener(IntConsumer listener) {
+            this.modeChangedListener = listener;
+        }
 
-            for (int i = 1; i < n; i++) {
-                int v1 = history.getCarnivores(i - 1) * 5;
-                int v2 = history.getCarnivores(i) * 5;
-                int x1 = (int) (pad + (i - 1) * stepX);
-                int y1 = (int) (h - pad - ((double) v1 / maxVal) * (h - 2 * pad));
-                int x2 = (int) (pad + i * stepX);
-                int y2 = (int) (h - pad - ((double) v2 / maxVal) * (h - 2 * pad));
-                g2.drawLine(x1, y1, x2, y2);
+        String getModeTitle(int mode) {
+            return switch (mode) {
+                case MODE_SPEED -> "AVERAGE SPEED";
+                case MODE_SIZE -> "AVERAGE SIZE";
+                case MODE_VISION -> "AVERAGE VISION";
+                default -> "POPULATION DYNAMICS (CARN. x5)";
+            };
+        }
+
+        private class ChartPlot extends JPanel {
+            ChartPlot() {
+                setOpaque(false);
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                int n = history.size();
+                if (n < 2) return;
+
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+                int w = getWidth();
+                int h = getHeight();
+                int pad = 8;
+                if (mode == MODE_POP) {
+                    drawPopulationChart(g2, n, w, h, pad);
+                } else {
+                    drawMetricChart(g2, n, w, h, pad);
+                }
+                g2.dispose();
+            }
+
+            private void drawPopulationChart(Graphics2D g2, int n, int w, int h, int pad) {
+                int minVal = Integer.MAX_VALUE;
+                int dataMaxVal = 0;
+                for (int i = 0; i < n; i++) {
+                    minVal = Math.min(minVal, history.getPlants(i));
+                    minVal = Math.min(minVal, history.getHerbivores(i));
+                    minVal = Math.min(minVal, history.getCarnivores(i) * 5);
+                    dataMaxVal = Math.max(dataMaxVal, history.getPlants(i));
+                    dataMaxVal = Math.max(dataMaxVal, history.getHerbivores(i));
+                    dataMaxVal = Math.max(dataMaxVal, history.getCarnivores(i) * 5);
+                }
+                int maxVal = Math.max(100, dataMaxVal);
+
+                g2.setColor(new Color(30, 35, 42));
+                g2.drawLine(pad, h / 2, w - pad, h / 2);
+                drawPopulationSeries(g2, n, w, h, pad, maxVal, 0, ACCENT_GREEN);
+                drawPopulationSeries(g2, n, w, h, pad, maxVal, 1, ACCENT_BLUE);
+                drawPopulationSeries(g2, n, w, h, pad, maxVal, 2, ACCENT_RED);
+
+                g2.setColor(TEXT_MUTED);
+                g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
+                g2.drawString("MIN: " + minVal + "  MAX: " + dataMaxVal, pad + 2, pad + 9);
+            }
+
+            private void drawPopulationSeries(Graphics2D g2, int n, int w, int h, int pad,
+                                              int maxVal, int series, Color color) {
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(series == 2 ? 1.6f : 1.5f));
+                double stepX = (double) (w - 2 * pad) / (n - 1);
+                for (int i = 1; i < n; i++) {
+                    int previous = populationValue(i - 1, series);
+                    int current = populationValue(i, series);
+                    int x1 = (int) (pad + (i - 1) * stepX);
+                    int y1 = (int) (h - pad - ((double) previous / maxVal) * (h - 2 * pad));
+                    int x2 = (int) (pad + i * stepX);
+                    int y2 = (int) (h - pad - ((double) current / maxVal) * (h - 2 * pad));
+                    g2.drawLine(x1, y1, x2, y2);
+                }
+            }
+
+            private int populationValue(int index, int series) {
+                if (series == 0) return history.getPlants(index);
+                if (series == 1) return history.getHerbivores(index);
+                return history.getCarnivores(index) * 5;
+            }
+
+            private void drawMetricChart(Graphics2D g2, int n, int w, int h, int pad) {
+                double min = Double.MAX_VALUE;
+                double max = -Double.MAX_VALUE;
+                for (int i = 0; i < n; i++) {
+                    double herb = metricValue(i, true);
+                    double carn = metricValue(i, false);
+                    min = Math.min(min, Math.min(herb, carn));
+                    max = Math.max(max, Math.max(herb, carn));
+                }
+                double range = max - min;
+                double margin = range > 0.0 ? range * 0.1 : Math.max(Math.abs(max) * 0.1, 0.1);
+                double scaleMin = min - margin;
+                double scaleMax = max + margin;
+                double scaleRange = scaleMax - scaleMin;
+
+                g2.setColor(new Color(30, 35, 42));
+                g2.drawLine(pad, h / 2, w - pad, h / 2);
+                drawMetricSeries(g2, n, w, h, pad, scaleMin, scaleRange, true, ACCENT_BLUE);
+                drawMetricSeries(g2, n, w, h, pad, scaleMin, scaleRange, false, ACCENT_RED);
+
+                g2.setColor(TEXT_MUTED);
+                g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
+                g2.drawString(String.format("MIN: %.2f  MAX: %.2f", min, max), pad + 2, pad + 9);
+            }
+
+            private void drawMetricSeries(Graphics2D g2, int n, int w, int h, int pad,
+                                          double scaleMin, double scaleRange, boolean herb, Color color) {
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.5f));
+                double stepX = (double) (w - 2 * pad) / (n - 1);
+                for (int i = 1; i < n; i++) {
+                    double previous = metricValue(i - 1, herb);
+                    double current = metricValue(i, herb);
+                    int x1 = (int) (pad + (i - 1) * stepX);
+                    int y1 = (int) (h - pad - ((previous - scaleMin) / scaleRange) * (h - 2 * pad));
+                    int x2 = (int) (pad + i * stepX);
+                    int y2 = (int) (h - pad - ((current - scaleMin) / scaleRange) * (h - 2 * pad));
+                    g2.drawLine(x1, y1, x2, y2);
+                }
+            }
+
+            private double metricValue(int index, boolean herb) {
+                if (mode == MODE_SPEED) {
+                    return herb ? history.getHerbAvgSpeed(index) : history.getCarnAvgSpeed(index);
+                }
+                if (mode == MODE_SIZE) {
+                    return herb ? history.getHerbAvgRadius(index) : history.getCarnAvgRadius(index);
+                }
+                return herb ? history.getHerbAvgVision(index) : history.getCarnAvgVision(index);
             }
         }
     }

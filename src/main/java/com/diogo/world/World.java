@@ -3,6 +3,7 @@ package com.diogo.world;
 import com.diogo.entity.*;
 import com.diogo.entity.sensor.SensorHit;
 import com.diogo.genetics.Genome;
+import com.diogo.telemetry.BalanceTelemetry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,8 +16,11 @@ public class World {
     private static final int INITIAL_BUSHES = 28;
     private static final double MIN_BUSH_RADIUS = 22.0;
     private static final double MAX_BUSH_RADIUS = 38.0;
-    private static final double PLANT_NEAR_BUSH_CHANCE = 0.25;
+    private static final double PLANT_NEAR_BUSH_CHANCE = 0.10;
     private static final double MIN_BUSH_SPACING = MAX_BUSH_RADIUS * 2.5;
+    public static final double HERBIVORE_MAX_TURN_RATE = 0.85;
+    public static final double CARNIVORE_MAX_TURN_RATE = 0.50;
+    public static final double PREDATION_BASE_ENERGY = 10.0;
 
     private final double width;
     private final double height;
@@ -39,6 +43,7 @@ public class World {
     private final SpatialGrid grid;
     private final TerrainMap terrain;
     private final ClimateSystem climate;
+    private final BalanceTelemetry balanceTelemetry = new BalanceTelemetry();
     private double plantSpawnAccumulator = 0.0;
 
     // Buffers reutilizáveis para zero-allocation
@@ -89,6 +94,8 @@ public class World {
         for (int i = 0; i < initialPlants; i++) spawnPlant();
         for (int i = 0; i < initialHerbivores; i++) spawnHerbivore();
         for (int i = 0; i < initialCarnivores; i++) spawnCarnivore();
+        balanceTelemetry.initialize(this, initialPlants, initialHerbivores,
+                initialCarnivores, bushes.size());
     }
 
     public void tick() {
@@ -107,13 +114,19 @@ public class World {
             Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
             BiomeType biome = terrain.getBiomeAt(creature.getX(), creature.getY());
-            if (terrain.isNearWater(creature.getX(), creature.getY())) {
+            boolean nearWater = terrain.isNearWater(creature.getX(), creature.getY());
+            if (nearWater) {
                 creature.drink();
             }
+            balanceTelemetry.recordCreatureExposure(creature, biome, nearWater, slowdownThreshold);
             creature.digest();
             creature.move(slowdownThreshold, width, height, biome);
             creature.metabolism(slowdownThreshold, biome,
                     climate.getMetabolicMultiplier(), climate.getThirstMultiplier(), climate.getTemperature());
+            if (!creature.isAlive()) {
+                balanceTelemetry.recordDeath(creature, climate.getCurrentSeason(),
+                        climate.getCurrentWeather(), tickCount);
+            }
         }
 
         handleFeeding();
@@ -123,10 +136,10 @@ public class World {
 
         handleReproduction();
         tickCount++;
+        balanceTelemetry.onEndOfTick(this);
     }
 
     private void handleNeuralSensing() {
-        double maxTurnRate = 0.65;
         double cellSize = grid.getCellSize();
         double visionMult = climate.getVisionRangeMultiplier();
         int maxSafeRadius = Math.max(1, (Math.min(grid.getCols(), grid.getRows()) - 1) / 2);
@@ -201,7 +214,7 @@ public class World {
                 herbivoreInputs[21] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(herbivoreInputs);
-                creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
+                creature.applyBrainOutputs(out[0], out[1], HERBIVORE_MAX_TURN_RATE);
 
             } else if (creature.getDiet() == Diet.CARNIVORE) {
                 creatureHit.reset();
@@ -238,7 +251,7 @@ public class World {
                 carnivoreInputs[18] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(carnivoreInputs);
-                creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
+                creature.applyBrainOutputs(out[0], out[1], CARNIVORE_MAX_TURN_RATE);
             }
         }
     }
@@ -402,7 +415,10 @@ public class World {
                         for (int j = 0; j < bucket.size(); j++) {
                             Plant plant = bucket.get(j);
                             if (plant.isAlive() && creature.collidesWith(plant, width, height)) {
-                                if (creature.eat(plant.getEnergy()) > 0.0) {
+                                double plantEnergy = plant.getEnergy();
+                                double eaten = creature.eat(plantEnergy);
+                                if (eaten > 0.0) {
+                                    balanceTelemetry.recordPlantEaten(plantEnergy, eaten);
                                     plant.consume();
                                 }
                                 if (!creature.canEat()) break;
@@ -421,9 +437,13 @@ public class World {
                             Creature prey = bucket.get(j);
                             if (prey.isAlive() && prey.getDiet() == Diet.HERBIVORE
                                     && creature.collidesWith(prey, width, height)) {
-                                double meal = 18.0 + ((prey.getEnergy() + prey.getStomachEnergy()) * predatorAbsorptionRate);
-                                if (creature.eat(meal) > 0.0) {
-                                    prey.die();
+                                double meal = PREDATION_BASE_ENERGY
+                                        + ((prey.getEnergy() + prey.getStomachEnergy()) * predatorAbsorptionRate);
+                                double eaten = creature.eat(meal);
+                                if (eaten > 0.0) {
+                                    balanceTelemetry.recordPredation(meal, eaten, prey,
+                                            climate.getCurrentSeason(), climate.getCurrentWeather(), tickCount);
+                                    prey.die(DeathCause.PREDATION);
                                     ate = true;
                                     break;
                                 }
@@ -441,8 +461,11 @@ public class World {
             Creature creature = creatures.get(i);
             if (!creature.isAlive()) continue;
 
+            double parentEnergyBefore = creature.getEnergy();
             Creature child = creature.reproduce(reproductionThreshold, nextEntityId, random);
             if (child != null) {
+                child.setLineage(creature.getGeneration() + 1, creature.getId());
+                balanceTelemetry.recordBirth(creature, child, parentEnergyBefore, tickCount);
                 newborns.add(child);
                 nextEntityId++;
             }
@@ -451,29 +474,44 @@ public class World {
     }
 
     private void spawnPlant() {
-        if (!bushes.isEmpty() && random.nextDouble() < PLANT_NEAR_BUSH_CHANCE) {
-            Bush bush = bushes.get(random.nextInt(bushes.size()));
-            for (int attempt = 0; attempt < 50; attempt++) {
+        double cellSize = grid.getCellSize();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            if (!bushes.isEmpty() && random.nextDouble() < PLANT_NEAR_BUSH_CHANCE) {
+                Bush bush = bushes.get(random.nextInt(bushes.size()));
                 double angle = random.nextDouble(Math.PI * 2.0);
                 double distance = bush.getRadius() + random.nextDouble(5.0, 35.0);
                 spawnPosBuffer[0] = wrapCoordinate(bush.getX() + Math.cos(angle) * distance, width);
                 spawnPosBuffer[1] = wrapCoordinate(bush.getY() + Math.sin(angle) * distance, height);
-                if (terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) != BiomeType.WATER) {
-                    plants.add(new Plant(spawnPosBuffer[0], spawnPosBuffer[1], 25.0, 2.0));
-                    return;
-                }
+            } else {
+                int cellIndex = terrain.samplePlantCellIndex(random);
+                int col = cellIndex % terrain.getCols();
+                int row = cellIndex / terrain.getCols();
+                double cellX = col * TERRAIN_CELL_SIZE;
+                double cellY = row * TERRAIN_CELL_SIZE;
+                double cellWidth = Math.min(TERRAIN_CELL_SIZE, width - cellX);
+                double cellHeight = Math.min(TERRAIN_CELL_SIZE, height - cellY);
+                spawnPosBuffer[0] = cellX + random.nextDouble(cellWidth);
+                spawnPosBuffer[1] = cellY + random.nextDouble(cellHeight);
             }
-        }
 
-        int cellIndex = terrain.samplePlantCellIndex(random);
-        int col = cellIndex % terrain.getCols();
-        int row = cellIndex / terrain.getCols();
-        double cellX = col * TERRAIN_CELL_SIZE;
-        double cellY = row * TERRAIN_CELL_SIZE;
-        double cellWidth = Math.min(TERRAIN_CELL_SIZE, width - cellX);
-        double cellHeight = Math.min(TERRAIN_CELL_SIZE, height - cellY);
-        plants.add(new Plant(cellX + random.nextDouble(cellWidth),
-                cellY + random.nextDouble(cellHeight), 25.0, 2.0));
+            if (terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) == BiomeType.WATER) {
+                continue;
+            }
+
+            int gridCol = grid.wrapCol((int) (spawnPosBuffer[0] / cellSize));
+            int gridRow = grid.wrapRow((int) (spawnPosBuffer[1] / cellSize));
+            List<Plant> bucket = grid.getPlantBucket(gridRow, gridCol);
+            int livePlantsInCell = 0;
+            for (int i = 0; i < bucket.size(); i++) {
+                if (bucket.get(i).isAlive()) livePlantsInCell++;
+            }
+            if (livePlantsInCell >= 28) continue;
+
+            Plant plant = new Plant(spawnPosBuffer[0], spawnPosBuffer[1], 25.0, 2.0);
+            plants.add(plant);
+            grid.insertPlant(plant);
+            return;
+        }
     }
 
     private void spawnBush() {
@@ -612,5 +650,14 @@ public class World {
     public int getGridRows() { return grid.getRows(); }
     public TerrainMap getTerrain() { return terrain; }
     public ClimateSystem getClimate() { return climate; }
+    public BalanceTelemetry getBalanceTelemetry() { return balanceTelemetry; }
     public BiomeType getBiomeAt(double x, double y) { return terrain.getBiomeAt(x, y); }
+    public int getPlantsPerTick() { return plantsPerTick; }
+    public int getMaxPlants() { return maxPlants; }
+    public double getSlowdownThreshold() { return slowdownThreshold; }
+    public double getReproductionThreshold() { return reproductionThreshold; }
+    public double getPredatorAbsorptionRate() { return predatorAbsorptionRate; }
+    public double getHerbivoreMaxTurnRate() { return HERBIVORE_MAX_TURN_RATE; }
+    public double getCarnivoreMaxTurnRate() { return CARNIVORE_MAX_TURN_RATE; }
+    public double getPredationBaseEnergy() { return PREDATION_BASE_ENERGY; }
 }

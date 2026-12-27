@@ -3,8 +3,8 @@ package com.diogo.world;
 public enum BiomeType {
     WATER(0.55, 2.80, 0.00, 0.00),
     FERTILE(1.00, 1.00, 0.85, 1.00),
-    PLAINS(1.00, 1.00, 1.00, 0.40),
-    DESERT(0.88, 1.25, 1.75, 0.06);
+    PLAINS(1.00, 1.00, 1.00, 0.55),
+    DESERT(0.88, 1.25, 1.75, 0.12);
 
     private final double speedMultiplier;
     private final double moveCostMultiplier;

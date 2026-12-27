@@ -26,14 +26,18 @@ public abstract class Creature {
     private final double maxStomachCapacity;
     private final double digestionRate;
     private final double satietyThresholdRatio;
+    private final double digestionSlowdownFactor;
     private double hydration;
     private final double maxHydration;
     private final double thirstRate;
     private final double drinkRate;
+    private int generation = 1;
+    private long parentId = 0L;
+    private DeathCause deathCause = DeathCause.ALIVE;
 
     public Creature(long id, double x, double y, double angle, double energy, Diet diet, Genome genome,
                     double maxStomachCapacity, double digestionRate, double satietyThresholdRatio,
-                    double maxHydration, double thirstRate, double drinkRate) {
+                    double digestionSlowdownFactor, double maxHydration, double thirstRate, double drinkRate) {
         if (maxStomachCapacity <= 0.0) {
             throw new IllegalArgumentException("maxStomachCapacity tem de ser > 0");
         }
@@ -71,6 +75,7 @@ public abstract class Creature {
         this.maxStomachCapacity = maxStomachCapacity;
         this.digestionRate = digestionRate;
         this.satietyThresholdRatio = Math.clamp(satietyThresholdRatio, 0.0, 1.0);
+        this.digestionSlowdownFactor = Math.clamp(digestionSlowdownFactor, 0.0, 0.8);
         this.hydration = maxHydration;
         this.maxHydration = maxHydration;
         this.thirstRate = thirstRate;
@@ -144,7 +149,7 @@ public abstract class Creature {
 
         if (this.energy <= 0) {
             this.energy = 0.0;
-            die();
+            die(hydration <= 0.0 ? DeathCause.DEHYDRATION : DeathCause.STARVATION);
         }
     }
 
@@ -155,7 +160,16 @@ public abstract class Creature {
     public abstract Creature reproduce(double reproductionThreshold, long childId, Random random);
 
     public void die() {
-        this.alive = false;
+        if (deathCause == DeathCause.ALIVE) {
+            die(DeathCause.STARVATION);
+        }
+    }
+
+    public void die(DeathCause cause) {
+        if (alive && deathCause == DeathCause.ALIVE) {
+            deathCause = cause;
+        }
+        alive = false;
     }
 
     public boolean collidesWith(Plant plant, double width, double height) {
@@ -191,8 +205,8 @@ public abstract class Creature {
         if (hydration <= 25.0) {
             speed *= 0.7;
         }
-        // Letargia digestiva: até -30% de velocidade com o estômago cheio
-        double digestionMultiplier = 1.0 - (0.3 * getStomachRatio());
+        // A penalização digestiva varia consoante a espécie
+        double digestionMultiplier = 1.0 - (digestionSlowdownFactor * getStomachRatio());
         return speed * digestionMultiplier;
     }
 
@@ -260,6 +274,13 @@ public abstract class Creature {
     public boolean isAlive() { return alive; }
     public boolean isHidden() { return hidden; }
     public void setHidden(boolean hidden) { this.hidden = hidden; }
+    public void setLineage(int generation, long parentId) {
+        this.generation = generation;
+        this.parentId = parentId;
+    }
+    public int getGeneration() { return generation; }
+    public long getParentId() { return parentId; }
+    public DeathCause getDeathCause() { return deathCause; }
 
     // Getters de UI e SpatialGrid
     public double getRadius() { return genome.getRadius(); }
@@ -275,6 +296,10 @@ public abstract class Creature {
     public double getMaxStomachCapacity() { return maxStomachCapacity; }
     public double getStomachRatio() { return stomachEnergy / maxStomachCapacity; }
     public double getDigestionRate() { return digestionRate; }
+    public double getSatietyThresholdRatio() { return satietyThresholdRatio; }
+    public double getDigestionSlowdownFactor() { return digestionSlowdownFactor; }
+    public double getThirstRate() { return thirstRate; }
+    public double getDrinkRate() { return drinkRate; }
     public boolean isDigesting() { return stomachEnergy > 0.0; }
     public double getHydration() { return hydration; }
     public double getMaxHydration() { return maxHydration; }
