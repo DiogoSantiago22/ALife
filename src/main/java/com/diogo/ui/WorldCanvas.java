@@ -1,5 +1,6 @@
 package com.diogo.ui;
 
+import com.diogo.entity.Bush;
 import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
@@ -28,12 +29,15 @@ public class WorldCanvas extends JPanel {
     private static final Color SELECTION_RING = new Color(250, 204, 21);
     private static final Color DIGESTION_RING = new Color(251, 191, 36, 175);
     private static final Color HYDRATION_RING = new Color(56, 189, 248, 190);
+    private static final Color BUSH_FILL = new Color(25, 62, 39, 110);
+    private static final Color BUSH_OUTLINE = new Color(58, 105, 68, 165);
 
     private World world;
     private BufferedImage terrainImage;
     private Creature selectedCreature;
     private boolean showGrid = true;
     private boolean showTerrain = true;
+    private boolean showBushes = true;
     private boolean showAllVisionCones = false;
     private Consumer<Creature> onSelectionChanged;
 
@@ -68,6 +72,11 @@ public class WorldCanvas extends JPanel {
 
     public void setShowTerrain(boolean showTerrain) {
         this.showTerrain = showTerrain;
+        repaint();
+    }
+
+    public void setShowBushes(boolean showBushes) {
+        this.showBushes = showBushes;
         repaint();
     }
 
@@ -197,6 +206,13 @@ public class WorldCanvas extends JPanel {
             drawCreature(g2, c, c == selectedCreature);
         }
 
+        if (showBushes) {
+            Shape previousClip = g2.getClip();
+            g2.clipRect(0, 0, (int) w, (int) h);
+            drawBushes(g2, w, h);
+            g2.setClip(previousClip);
+        }
+
         // Moldura limite do mundo toroidal
         g2.setColor(new Color(55, 65, 81));
         g2.setStroke(new BasicStroke((float) (1.2 / scale)));
@@ -225,6 +241,33 @@ public class WorldCanvas extends JPanel {
             case PLAINS -> new Color(55, 59, 43);
             case DESERT -> new Color(78, 60, 42);
         };
+    }
+
+    private void drawBushes(Graphics2D g2, double width, double height) {
+        Ellipse2D.Double shape = new Ellipse2D.Double();
+        g2.setStroke(new BasicStroke(1.2f));
+        List<Bush> bushes = world.getBushes();
+        for (int i = 0; i < bushes.size(); i++) {
+            Bush bush = bushes.get(i);
+            double radius = bush.getRadius();
+            boolean crossesLeft = bush.getX() - radius < 0.0;
+            boolean crossesRight = bush.getX() + radius > width;
+            boolean crossesTop = bush.getY() - radius < 0.0;
+            boolean crossesBottom = bush.getY() + radius > height;
+            for (int wrapY = -1; wrapY <= 1; wrapY++) {
+                if ((wrapY < 0 && !crossesBottom) || (wrapY > 0 && !crossesTop)) continue;
+                double centerY = bush.getY() + (wrapY * height);
+                for (int wrapX = -1; wrapX <= 1; wrapX++) {
+                    if ((wrapX < 0 && !crossesRight) || (wrapX > 0 && !crossesLeft)) continue;
+                    double centerX = bush.getX() + (wrapX * width);
+                    shape.setFrame(centerX - radius, centerY - radius, radius * 2.0, radius * 2.0);
+                    g2.setColor(BUSH_FILL);
+                    g2.fill(shape);
+                    g2.setColor(BUSH_OUTLINE);
+                    g2.draw(shape);
+                }
+            }
+        }
     }
 
     private void drawSpatialGrid(Graphics2D g2, double w, double h, double cellSize) {
@@ -287,7 +330,11 @@ public class WorldCanvas extends JPanel {
     }
 
     private void drawCreature(Graphics2D g2, Creature c, boolean isSelected) {
-        Color color = Color.getHSBColor((float) c.getGenome().getHue(), 0.80f, 0.95f);
+        Color baseColor = Color.getHSBColor((float) c.getGenome().getHue(),
+                c.isHidden() ? 0.62f : 0.80f, c.isHidden() ? 0.80f : 0.95f);
+        Color color = c.isHidden()
+                ? new Color(baseColor.getRed(), baseColor.getGreen(), baseColor.getBlue(), 210)
+                : baseColor;
         double r = c.getRadius();
 
         Graphics2D cg = (Graphics2D) g2.create();

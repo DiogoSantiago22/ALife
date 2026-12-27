@@ -2,6 +2,7 @@ package com.diogo.world;
 
 import com.diogo.entity.Creature;
 import com.diogo.entity.Plant;
+import com.diogo.entity.Bush;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,7 @@ public class SpatialGrid {
 
     private final List<Creature>[] creatureCells;
     private final List<Plant>[] plantCells;
+    private final List<Bush>[] bushCells;
 
     @SuppressWarnings("unchecked")
     public SpatialGrid(double width, double height, double cellSize) {
@@ -28,10 +30,12 @@ public class SpatialGrid {
         int totalCells = cols * rows;
         this.creatureCells = new ArrayList[totalCells];
         this.plantCells = new ArrayList[totalCells];
+        this.bushCells = new ArrayList[totalCells];
 
         for (int i = 0; i < totalCells; i++) {
             creatureCells[i] = new ArrayList<>(16);
             plantCells[i] = new ArrayList<>(16);
+            bushCells[i] = new ArrayList<>(4);
         }
     }
 
@@ -42,12 +46,22 @@ public class SpatialGrid {
         }
     }
 
+    public void clearBushes() {
+        for (int i = 0; i < bushCells.length; i++) {
+            bushCells[i].clear();
+        }
+    }
+
     public void insertCreature(Creature creature) {
         creatureCells[getCellIndex(creature.getX(), creature.getY())].add(creature);
     }
 
     public void insertPlant(Plant plant) {
         plantCells[getCellIndex(plant.getX(), plant.getY())].add(plant);
+    }
+
+    public void insertBush(Bush bush) {
+        bushCells[getCellIndex(bush.getX(), bush.getY())].add(bush);
     }
 
     public void forEachCreatureNear(double x, double y, double radius, Consumer<Creature> action) {
@@ -103,4 +117,5 @@ public class SpatialGrid {
     public int wrapRow(int row) { int mod = row % rows; return mod < 0 ? mod + rows : mod; }
     public List<Creature> getCreatureBucket(int row, int col) { return creatureCells[row * cols + col]; }
     public List<Plant> getPlantBucket(int row, int col) { return plantCells[row * cols + col]; }
+    public List<Bush> getBushBucket(int row, int col) { return bushCells[row * cols + col]; }
 }

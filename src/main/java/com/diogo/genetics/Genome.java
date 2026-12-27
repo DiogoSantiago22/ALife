@@ -4,10 +4,10 @@ import java.util.Random;
 
 public class Genome {
     // Fonte única de verdade para o tamanho das camadas de entrada
-    // Herbívoro: 3 planta + 3 predador + 3 flocking + 3 água + energia + estômago + hidratação + bias = 16
-    public static final int HERBIVORE_INPUTS = 16;
-    // Carnívoro: 3 presa + 3 flocking + 3 água + energia + estômago + hidratação + bias = 13
-    public static final int CARNIVORE_INPUTS = 13;
+    // Herbívoro: 3 planta + 3 predador + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + bias = 20
+    public static final int HERBIVORE_INPUTS = 20;
+    // Carnívoro: 3 presa + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + bias = 17
+    public static final int CARNIVORE_INPUTS = 17;
 
     private final NeuralNetwork brain;
     private final double baseSpeed;
@@ -34,13 +34,13 @@ public class Genome {
     }
 
     public static Genome createHerbivore(Random random) {
-        NeuralNetwork brain = new NeuralNetwork(HERBIVORE_INPUTS, 10, 2, random);
+        NeuralNetwork brain = new NeuralNetwork(HERBIVORE_INPUTS, 12, 2, random);
         double hue = 0.52 + random.nextDouble(-0.04, 0.04); // azul
         return new Genome(brain, 2.0, 2.85, 95.0, 1.35, 30.0, 4.0, wrapHue(hue), 0.12);
     }
 
     public static Genome createCarnivore(Random random) {
-        NeuralNetwork brain = new NeuralNetwork(CARNIVORE_INPUTS, 8, 2, random);
+        NeuralNetwork brain = new NeuralNetwork(CARNIVORE_INPUTS, 10, 2, random);
         double hue = 0.01 + random.nextDouble(-0.03, 0.03); // vermelho/laranja
         return new Genome(brain, 2.45, 3.45, 115.0, 0.42, 22.0, 6.0, wrapHue(hue), 0.12);
     }

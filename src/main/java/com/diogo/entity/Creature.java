@@ -15,6 +15,7 @@ public abstract class Creature {
     private double throttle; // [0.0, 1.0] controlado pela rede neuronal
     private int age;
     private boolean alive;
+    private boolean hidden;
 
     private final double frontRadiusSq;
     private final double proximityRadiusSq;
@@ -127,6 +128,7 @@ public abstract class Creature {
         }
 
         if (this.energy <= 0) {
+            this.energy = 0.0;
             die();
         }
     }
@@ -181,6 +183,11 @@ public abstract class Creature {
 
     public void senseClosest(double targetX, double targetY, double dirX, double dirY,
                              double width, double height, SensorHit bestHit) {
+        senseClosest(targetX, targetY, dirX, dirY, width, height, false, bestHit);
+    }
+
+    public void senseClosest(double targetX, double targetY, double dirX, double dirY,
+                             double width, double height, boolean targetHidden, SensorHit bestHit) {
         double dx = targetX - this.x;
         double dy = targetY - this.y;
 
@@ -199,7 +206,7 @@ public abstract class Creature {
         boolean inProximity = distSq <= proximityRadiusSq;
         boolean inFrontCone = false;
 
-        if (!inProximity) {
+        if (!inProximity && !targetHidden) {
             double dot = dx * dirX + dy * dirY;
             inFrontCone = dot > 0.0 && (dot * dot) >= (distSq * cosHalfAngleSq);
         }
@@ -222,6 +229,8 @@ public abstract class Creature {
     public double getThrottle() { return throttle; }
     public int getAge() { return age; }
     public boolean isAlive() { return alive; }
+    public boolean isHidden() { return hidden; }
+    public void setHidden(boolean hidden) { this.hidden = hidden; }
 
     // Getters de UI e SpatialGrid
     public double getRadius() { return genome.getRadius(); }

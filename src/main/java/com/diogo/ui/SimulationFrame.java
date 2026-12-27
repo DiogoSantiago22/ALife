@@ -202,12 +202,17 @@ public class SimulationFrame extends JFrame {
         JCheckBox terrainCheck = createCheckBox("Terrain Biomes", true);
         terrainCheck.addActionListener(e -> canvas.setShowTerrain(terrainCheck.isSelected()));
 
+        JCheckBox bushesCheck = createCheckBox("Stealth Bushes", true);
+        bushesCheck.addActionListener(e -> canvas.setShowBushes(bushesCheck.isSelected()));
+
         JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
         conesCheck.addActionListener(e -> canvas.setShowAllVisionCones(conesCheck.isSelected()));
 
         sidebar.add(gridCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(terrainCheck);
+        sidebar.add(Box.createVerticalStrut(4));
+        sidebar.add(bushesCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(conesCheck);
         sidebar.add(createDivider());
@@ -361,12 +366,14 @@ public class SimulationFrame extends JFrame {
         }
         String status = c.isAlive() ? "<span style='color:#4ADE80'>ALIVE</span>" : "<span style='color:#F87171'>DECEASED</span>";
         String waterStatus = world.getTerrain().isNearWater(c.getX(), c.getY()) ? "NEAR" : "FAR";
+        String stealthStatus = c.isHidden() ? "HIDDEN" : "VISIBLE";
+        double displayEnergy = Math.max(0.0, c.getEnergy());
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d ticks<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
-                c.getEnergy(),
+                displayEnergy,
                 c.getStomachEnergy(),
                 c.getMaxStomachCapacity(),
                 c.getStomachRatio() * 100.0,
@@ -375,6 +382,7 @@ public class SimulationFrame extends JFrame {
                 c.getHydrationRatio() * 100.0,
                 world.getBiomeAt(c.getX(), c.getY()).name(),
                 waterStatus,
+                stealthStatus,
                 c.getBaseSpeed(),
                 c.getAge(),
                 c.getFrontRadius(),

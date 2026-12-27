@@ -12,6 +12,11 @@ public class World {
     private static final double GRID_CELL_SIZE = 125.0; // Divide 1000x1000 em 8x8 células exatas
     private static final double TERRAIN_CELL_SIZE = 25.0;
     private static final double WATER_SENSE_RADIUS = 240.0;
+    private static final int INITIAL_BUSHES = 28;
+    private static final double MIN_BUSH_RADIUS = 22.0;
+    private static final double MAX_BUSH_RADIUS = 38.0;
+    private static final double PLANT_NEAR_BUSH_CHANCE = 0.25;
+    private static final double MIN_BUSH_SPACING = MAX_BUSH_RADIUS * 2.5;
 
     private final double width;
     private final double height;
@@ -20,6 +25,7 @@ public class World {
     private final List<Plant> plants;
     private final List<Creature> creatures;
     private final List<Creature> newborns;
+    private final List<Bush> bushes;
 
     private long tickCount;
     private long nextEntityId;
@@ -37,6 +43,7 @@ public class World {
     private final SensorHit plantHit = new SensorHit();
     private final SensorHit creatureHit = new SensorHit();
     private final SensorHit waterHit = new SensorHit();
+    private final SensorHit bushHit = new SensorHit();
     private final double[] herbivoreInputs = new double[Genome.HERBIVORE_INPUTS];
     private final double[] carnivoreInputs = new double[Genome.CARNIVORE_INPUTS];
     private final double[] spawnPosBuffer = new double[2];
@@ -46,6 +53,7 @@ public class World {
     private double flockSumDy;
     private int flockCount;
     private double flockNearestDistSq;
+    private double nearestBushRadius;
 
     public World(double width, double height, int plantsPerTick, int maxPlants,
                  double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate) {
@@ -56,6 +64,7 @@ public class World {
         this.plants = new ArrayList<>();
         this.creatures = new ArrayList<>();
         this.newborns = new ArrayList<>();
+        this.bushes = new ArrayList<>(INITIAL_BUSHES);
         this.tickCount = 0;
         this.nextEntityId = 1;
         this.plantsPerTick = plantsPerTick;
@@ -69,6 +78,11 @@ public class World {
     }
 
     public void init(int initialPlants, int initialHerbivores, int initialCarnivores) {
+        bushes.clear();
+        grid.clearBushes();
+        for (int i = 0; i < INITIAL_BUSHES; i++) {
+            spawnBush();
+        }
         for (int i = 0; i < initialPlants; i++) spawnPlant();
         for (int i = 0; i < initialHerbivores; i++) spawnHerbivore();
         for (int i = 0; i < initialCarnivores; i++) spawnCarnivore();
@@ -77,6 +91,12 @@ public class World {
     public void tick() {
         spawnDailyPlants();
         rebuildGrid();
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
+            if (creature.isAlive()) {
+                creature.setHidden(isInBush(creature.getX(), creature.getY()));
+            }
+        }
         handleNeuralSensing();
 
         for (int i = 0; i < creatures.size(); i++) {
@@ -119,9 +139,11 @@ public class World {
             int centerCol = grid.wrapCol((int) (creature.getX() / cellSize));
             int centerRow = grid.wrapRow((int) (creature.getY() / cellSize));
             // Evita visitar a mesma célula duas vezes se frontR crescer muito num mapa pequeno
-            int cellRadius = Math.min((int) Math.ceil(frontR / cellSize), maxSafeRadius);
+            int cellRadius = Math.min((int) Math.ceil((frontR + MAX_BUSH_RADIUS) / cellSize), maxSafeRadius);
 
             resetFlockAccumulator();
+            bushHit.reset();
+            nearestBushRadius = 0.0;
 
             if (creature.getDiet() == Diet.HERBIVORE) {
                 plantHit.reset();
@@ -131,6 +153,8 @@ public class World {
                     int row = grid.wrapRow(centerRow + dy);
                     for (int dx = -cellRadius; dx <= cellRadius; dx++) {
                         int col = grid.wrapCol(centerCol + dx);
+
+                        accumulateBushes(creature, grid.getBushBucket(row, col), frontR);
 
                         List<Plant> pBucket = grid.getPlantBucket(row, col);
                         for (int j = 0; j < pBucket.size(); j++) {
@@ -145,7 +169,8 @@ public class World {
                             Creature other = cBucket.get(j);
                             if (!other.isAlive() || other == creature) continue;
                             if (other.getDiet() == Diet.CARNIVORE) {
-                                creature.senseClosest(other.getX(), other.getY(), dirX, dirY, width, height, creatureHit);
+                                creature.senseClosest(other.getX(), other.getY(), dirX, dirY,
+                                        width, height, other.isHidden(), creatureHit);
                             } else {
                                 accumulateFlock(creature, other, frontRSq);
                             }
@@ -157,10 +182,12 @@ public class World {
                 fillSensorInputs(herbivoreInputs, 3, creatureHit, frontR, dirX, dirY);
                 fillFlockInputs(herbivoreInputs, 6, proxR, proxRSq, dirX, dirY);
                 fillWaterInputs(herbivoreInputs, 9, creature, dirX, dirY);
-                herbivoreInputs[12] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
-                herbivoreInputs[13] = creature.getStomachRatio();
-                herbivoreInputs[14] = creature.getHydrationRatio();
-                herbivoreInputs[15] = 1.0; // Bias
+                fillBushInputs(herbivoreInputs, 12, creature, frontR, dirX, dirY);
+                herbivoreInputs[15] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
+                herbivoreInputs[16] = creature.getStomachRatio();
+                herbivoreInputs[17] = creature.getHydrationRatio();
+                herbivoreInputs[18] = creature.isHidden() ? 1.0 : 0.0;
+                herbivoreInputs[19] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(herbivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
@@ -172,12 +199,14 @@ public class World {
                     int row = grid.wrapRow(centerRow + dy);
                     for (int dx = -cellRadius; dx <= cellRadius; dx++) {
                         int col = grid.wrapCol(centerCol + dx);
+                        accumulateBushes(creature, grid.getBushBucket(row, col), frontR);
                         List<Creature> cBucket = grid.getCreatureBucket(row, col);
                         for (int j = 0; j < cBucket.size(); j++) {
                             Creature other = cBucket.get(j);
                             if (!other.isAlive() || other == creature) continue;
                             if (other.getDiet() == Diet.HERBIVORE) {
-                                creature.senseClosest(other.getX(), other.getY(), dirX, dirY, width, height, creatureHit);
+                                creature.senseClosest(other.getX(), other.getY(), dirX, dirY,
+                                        width, height, other.isHidden(), creatureHit);
                             } else {
                                 accumulateFlock(creature, other, frontRSq);
                             }
@@ -188,10 +217,12 @@ public class World {
                 fillSensorInputs(carnivoreInputs, 0, creatureHit, frontR, dirX, dirY);
                 fillFlockInputs(carnivoreInputs, 3, proxR, proxRSq, dirX, dirY);
                 fillWaterInputs(carnivoreInputs, 6, creature, dirX, dirY);
-                carnivoreInputs[9] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
-                carnivoreInputs[10] = creature.getStomachRatio();
-                carnivoreInputs[11] = creature.getHydrationRatio();
-                carnivoreInputs[12] = 1.0; // Bias
+                fillBushInputs(carnivoreInputs, 9, creature, frontR, dirX, dirY);
+                carnivoreInputs[12] = Math.clamp(creature.getEnergy() / reproductionThreshold, 0.0, 1.5);
+                carnivoreInputs[13] = creature.getStomachRatio();
+                carnivoreInputs[14] = creature.getHydrationRatio();
+                carnivoreInputs[15] = creature.isHidden() ? 1.0 : 0.0;
+                carnivoreInputs[16] = 1.0; // Bias
 
                 double[] out = creature.getGenome().getBrain().feedForward(carnivoreInputs);
                 creature.applyBrainOutputs(out[0], out[1], maxTurnRate);
@@ -255,6 +286,49 @@ public class World {
         }
         terrain.findNearestWater(creature.getX(), creature.getY(), WATER_SENSE_RADIUS, waterHit);
         fillSensorInputs(buffer, offset, waterHit, WATER_SENSE_RADIUS, dirX, dirY);
+    }
+
+    private void accumulateBushes(Creature creature, List<Bush> bucket, double frontRadius) {
+        for (int i = 0; i < bucket.size(); i++) {
+            Bush bush = bucket.get(i);
+            double dx = bush.getX() - creature.getX();
+            double dy = bush.getY() - creature.getY();
+            if (dx > halfWidth) dx -= width;
+            else if (dx < -halfWidth) dx += width;
+            if (dy > halfHeight) dy -= height;
+            else if (dy < -halfHeight) dy += height;
+
+            double distSq = dx * dx + dy * dy;
+            double reach = frontRadius + bush.getRadius();
+            if (distSq <= reach * reach && distSq < bushHit.distSq) {
+                bushHit.distSq = distSq;
+                bushHit.dx = dx;
+                bushHit.dy = dy;
+                nearestBushRadius = bush.getRadius();
+            }
+        }
+    }
+
+    private void fillBushInputs(double[] buffer, int offset, Creature creature,
+                                double frontRadius, double dirX, double dirY) {
+        if (!bushHit.detected()) {
+            buffer[offset] = 0.0;
+            buffer[offset + 1] = 0.0;
+            buffer[offset + 2] = 0.0;
+            return;
+        }
+
+        double distSq = bushHit.distSq;
+        double dist = Math.sqrt(distSq);
+        buffer[offset] = creature.isHidden() ? 1.0
+                : Math.clamp(1.0 - (Math.max(0.0, dist - nearestBushRadius) / frontRadius), 0.0, 1.0);
+        if (distSq > 1e-9) {
+            buffer[offset + 1] = (bushHit.dx * dirX + bushHit.dy * dirY) / dist;
+            buffer[offset + 2] = (bushHit.dy * dirX - bushHit.dx * dirY) / dist;
+        } else {
+            buffer[offset + 1] = 0.0;
+            buffer[offset + 2] = 0.0;
+        }
     }
 
     private void fillFlockInputs(double[] buffer, int offset, double proximityRadius,
@@ -359,6 +433,20 @@ public class World {
     }
 
     private void spawnPlant() {
+        if (!bushes.isEmpty() && random.nextDouble() < PLANT_NEAR_BUSH_CHANCE) {
+            Bush bush = bushes.get(random.nextInt(bushes.size()));
+            for (int attempt = 0; attempt < 50; attempt++) {
+                double angle = random.nextDouble(Math.PI * 2.0);
+                double distance = bush.getRadius() + random.nextDouble(5.0, 35.0);
+                spawnPosBuffer[0] = wrapCoordinate(bush.getX() + Math.cos(angle) * distance, width);
+                spawnPosBuffer[1] = wrapCoordinate(bush.getY() + Math.sin(angle) * distance, height);
+                if (terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) != BiomeType.WATER) {
+                    plants.add(new Plant(spawnPosBuffer[0], spawnPosBuffer[1], 25.0, 2.0));
+                    return;
+                }
+            }
+        }
+
         int cellIndex = terrain.samplePlantCellIndex(random);
         int col = cellIndex % terrain.getCols();
         int row = cellIndex / terrain.getCols();
@@ -368,6 +456,95 @@ public class World {
         double cellHeight = Math.min(TERRAIN_CELL_SIZE, height - cellY);
         plants.add(new Plant(cellX + random.nextDouble(cellWidth),
                 cellY + random.nextDouble(cellHeight), 25.0, 2.0));
+    }
+
+    private void spawnBush() {
+        boolean foundLand = false;
+        boolean foundSpacedPosition = false;
+        double fallbackX = 0.0;
+        double fallbackY = 0.0;
+
+        for (int attempt = 0; attempt < 300; attempt++) {
+            spawnPosBuffer[0] = random.nextDouble(width);
+            spawnPosBuffer[1] = random.nextDouble(height);
+            BiomeType biome = terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]);
+            if (biome != BiomeType.FERTILE && biome != BiomeType.PLAINS) continue;
+
+            fallbackX = spawnPosBuffer[0];
+            fallbackY = spawnPosBuffer[1];
+            foundLand = true;
+            if (hasBushSpacing(spawnPosBuffer[0], spawnPosBuffer[1])) {
+                foundSpacedPosition = true;
+                break;
+            }
+        }
+
+        if (!foundSpacedPosition && foundLand) {
+            spawnPosBuffer[0] = fallbackX;
+            spawnPosBuffer[1] = fallbackY;
+        } else if (!foundLand) {
+            for (int attempt = 0; attempt < 100; attempt++) {
+                spawnPosBuffer[0] = random.nextDouble(width);
+                spawnPosBuffer[1] = random.nextDouble(height);
+                BiomeType biome = terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]);
+                if (biome != BiomeType.WATER && biome != BiomeType.DESERT) {
+                    foundLand = true;
+                    break;
+                }
+            }
+        }
+
+        if (!foundLand) return;
+        double radius = random.nextDouble(MIN_BUSH_RADIUS, MAX_BUSH_RADIUS);
+        Bush bush = new Bush(spawnPosBuffer[0], spawnPosBuffer[1], radius);
+        bushes.add(bush);
+        grid.insertBush(bush);
+    }
+
+    private boolean hasBushSpacing(double x, double y) {
+        double minDistanceSq = MIN_BUSH_SPACING * MIN_BUSH_SPACING;
+        for (int i = 0; i < bushes.size(); i++) {
+            Bush other = bushes.get(i);
+            double dx = other.getX() - x;
+            double dy = other.getY() - y;
+            if (dx > halfWidth) dx -= width;
+            else if (dx < -halfWidth) dx += width;
+            if (dy > halfHeight) dy -= height;
+            else if (dy < -halfHeight) dy += height;
+            if ((dx * dx) + (dy * dy) < minDistanceSq) return false;
+        }
+        return true;
+    }
+
+    private boolean isInBush(double x, double y) {
+        double cellSize = grid.getCellSize();
+        int centerCol = grid.wrapCol((int) (x / cellSize));
+        int centerRow = grid.wrapRow((int) (y / cellSize));
+        for (int dy = -1; dy <= 1; dy++) {
+            int row = grid.wrapRow(centerRow + dy);
+            for (int dx = -1; dx <= 1; dx++) {
+                int col = grid.wrapCol(centerCol + dx);
+                List<Bush> bucket = grid.getBushBucket(row, col);
+                for (int i = 0; i < bucket.size(); i++) {
+                    Bush bush = bucket.get(i);
+                    double offsetX = bush.getX() - x;
+                    double offsetY = bush.getY() - y;
+                    if (offsetX > halfWidth) offsetX -= width;
+                    else if (offsetX < -halfWidth) offsetX += width;
+                    if (offsetY > halfHeight) offsetY -= height;
+                    else if (offsetY < -halfHeight) offsetY += height;
+                    if ((offsetX * offsetX) + (offsetY * offsetY) <= bush.getRadiusSq()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static double wrapCoordinate(double value, double size) {
+        double wrapped = value % size;
+        return wrapped < 0.0 ? wrapped + size : wrapped;
     }
 
     private void spawnHerbivore() {
@@ -409,6 +586,7 @@ public class World {
     public long getTickCount() { return tickCount; }
     public List<Plant> getPlants() { return plants; }
     public List<Creature> getCreatures() { return creatures; }
+    public List<Bush> getBushes() { return bushes; }
     public double getWidth() { return width; }
     public double getHeight() { return height; }
     public double getGridCellSize() { return grid.getCellSize(); }
