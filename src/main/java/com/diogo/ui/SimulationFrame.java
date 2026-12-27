@@ -3,7 +3,9 @@ package com.diogo.ui;
 import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
+import com.diogo.world.Season;
 import com.diogo.world.World;
+import com.diogo.world.WeatherState;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -22,6 +24,9 @@ public class SimulationFrame extends JFrame {
     private static final Color ACCENT_BLUE = new Color(56, 189, 248);
     private static final Color ACCENT_RED = new Color(248, 113, 113);
     private static final Color ACCENT_GREEN = new Color(74, 222, 128);
+    private static final Color CLIMATE_SUMMER = new Color(251, 191, 36);
+    private static final Color CLIMATE_AUTUMN = new Color(217, 119, 6);
+    private static final Color CLIMATE_WINTER = new Color(125, 211, 252);
 
     private final Supplier<World> worldFactory;
     private World world;
@@ -39,6 +44,7 @@ public class SimulationFrame extends JFrame {
     private JLabel headerTickLabel;
     private JLabel headerTpsLabel;
     private JLabel headerFpsLabel;
+    private JLabel headerClimateLabel;
 
     private JLabel plantsStatLabel;
     private JLabel herbivoresStatLabel;
@@ -102,10 +108,12 @@ public class SimulationFrame extends JFrame {
 
         headerTickLabel = createMonoLabel("TICK: 0", TEXT_PRIMARY, 13);
         headerTpsLabel = createMonoLabel("SIM: 0 TPS", ACCENT_GREEN, 13);
+        headerClimateLabel = createMonoLabel("Y1 SPRING // CLEAR", ACCENT_GREEN, 13);
         headerFpsLabel = createMonoLabel("UI: 60 FPS", TEXT_MUTED, 13);
 
         metrics.add(headerTickLabel);
         metrics.add(headerTpsLabel);
+        metrics.add(headerClimateLabel);
         metrics.add(headerFpsLabel);
 
         bar.add(title, BorderLayout.WEST);
@@ -205,6 +213,9 @@ public class SimulationFrame extends JFrame {
         JCheckBox bushesCheck = createCheckBox("Stealth Bushes", true);
         bushesCheck.addActionListener(e -> canvas.setShowBushes(bushesCheck.isSelected()));
 
+        JCheckBox climateCheck = createCheckBox("Climate Overlay", true);
+        climateCheck.addActionListener(e -> canvas.setShowClimateOverlay(climateCheck.isSelected()));
+
         JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
         conesCheck.addActionListener(e -> canvas.setShowAllVisionCones(conesCheck.isSelected()));
 
@@ -213,6 +224,8 @@ public class SimulationFrame extends JFrame {
         sidebar.add(terrainCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(bushesCheck);
+        sidebar.add(Box.createVerticalStrut(4));
+        sidebar.add(climateCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(conesCheck);
         sidebar.add(createDivider());
@@ -348,6 +361,15 @@ public class SimulationFrame extends JFrame {
         headerTickLabel.setText(String.format("TICK: %d", world.getTickCount()));
         headerTpsLabel.setText(String.format("SIM: %.0f TPS", measuredTps));
         headerFpsLabel.setText(String.format("UI: %.0f FPS", measuredFps));
+        var climate = world.getClimate();
+        headerClimateLabel.setText(String.format("Y%d %s // %s",
+                climate.getYear(), climate.getCurrentSeason(), climate.getCurrentWeather()));
+        headerClimateLabel.setForeground(switch (climate.getCurrentSeason()) {
+            case SPRING -> ACCENT_GREEN;
+            case SUMMER -> CLIMATE_SUMMER;
+            case AUTUMN -> CLIMATE_AUTUMN;
+            case WINTER -> CLIMATE_WINTER;
+        });
 
         plantsStatLabel.setText(String.format("PLANTS     : %4d", nPlants));
         herbivoresStatLabel.setText(String.format("HERBIVORES : %4d (v=%.2f | E=%.0f)",

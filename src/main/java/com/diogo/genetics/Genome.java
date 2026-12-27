@@ -4,10 +4,10 @@ import java.util.Random;
 
 public class Genome {
     // Fonte única de verdade para o tamanho das camadas de entrada
-    // Herbívoro: 3 planta + 3 predador + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + bias = 20
-    public static final int HERBIVORE_INPUTS = 20;
-    // Carnívoro: 3 presa + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + bias = 17
-    public static final int CARNIVORE_INPUTS = 17;
+    // Herbívoro: 3 planta + 3 predador + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + clima + bias = 22
+    public static final int HERBIVORE_INPUTS = 22;
+    // Carnívoro: 3 presa + 3 flocking + 3 água + 3 arbusto + energia + estômago + hidratação + camuflagem + clima + bias = 19
+    public static final int CARNIVORE_INPUTS = 19;
 
     private final NeuralNetwork brain;
     private final double baseSpeed;

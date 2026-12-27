@@ -117,12 +117,27 @@ public abstract class Creature {
     }
 
     public void metabolism(double slowdownThreshold, BiomeType biome) {
+        metabolism(slowdownThreshold, biome, 1.0, 1.0, 0.0);
+    }
+
+    public void metabolism(double slowdownThreshold, BiomeType biome,
+                           double climateMetabolicMult, double climateThirstMult, double temperature) {
         double effectiveSpeed = getEffectiveSpeed(slowdownThreshold, biome);
         double bodyCost = 0.03 * genome.getRadius();
         double moveCost = 0.032 * effectiveSpeed * effectiveSpeed * biome.getMoveCostMultiplier();
+        double coldSizeFactor = 1.0;
+        if (temperature < 0.0) {
+            double coldIntensity = -temperature;
+            coldSizeFactor = Math.clamp(
+                    1.0 + coldIntensity * (0.28 - 0.04 * genome.getRadius()),
+                    0.85, 1.25
+            );
+        }
 
-        hydration = Math.max(0.0, hydration - (thirstRate * biome.getThirstMultiplier()));
-        this.energy -= (bodyCost + visionMetabolicCost + moveCost);
+        hydration = Math.max(0.0,
+                hydration - (thirstRate * biome.getThirstMultiplier() * climateThirstMult));
+        this.energy -= ((bodyCost + visionMetabolicCost) * climateMetabolicMult * coldSizeFactor)
+                + moveCost;
         if (hydration <= 0.0) {
             this.energy -= 0.6;
         }
@@ -183,11 +198,22 @@ public abstract class Creature {
 
     public void senseClosest(double targetX, double targetY, double dirX, double dirY,
                              double width, double height, SensorHit bestHit) {
-        senseClosest(targetX, targetY, dirX, dirY, width, height, false, bestHit);
+        senseClosest(targetX, targetY, dirX, dirY, width, height, false, 1.0, bestHit);
     }
 
     public void senseClosest(double targetX, double targetY, double dirX, double dirY,
                              double width, double height, boolean targetHidden, SensorHit bestHit) {
+        senseClosest(targetX, targetY, dirX, dirY, width, height, targetHidden, 1.0, bestHit);
+    }
+
+    public void senseClosest(double targetX, double targetY, double dirX, double dirY,
+                             double width, double height, double visionMultiplier, SensorHit bestHit) {
+        senseClosest(targetX, targetY, dirX, dirY, width, height, false, visionMultiplier, bestHit);
+    }
+
+    public void senseClosest(double targetX, double targetY, double dirX, double dirY,
+                             double width, double height, boolean targetHidden,
+                             double visionMultiplier, SensorHit bestHit) {
         double dx = targetX - this.x;
         double dy = targetY - this.y;
 
@@ -198,12 +224,15 @@ public abstract class Creature {
         else if (dy < -height * 0.5) dy += height;
 
         double distSq = dx * dx + dy * dy;
+        double multiplierSq = visionMultiplier * visionMultiplier;
+        double effectiveFrontRadiusSq = frontRadiusSq * multiplierSq;
+        double effectiveProximityRadiusSq = proximityRadiusSq * multiplierSq;
 
-        if (distSq > frontRadiusSq || distSq >= bestHit.distSq || distSq == 0.0) {
+        if (distSq > effectiveFrontRadiusSq || distSq >= bestHit.distSq || distSq == 0.0) {
             return;
         }
 
-        boolean inProximity = distSq <= proximityRadiusSq;
+        boolean inProximity = distSq <= effectiveProximityRadiusSq;
         boolean inFrontCone = false;
 
         if (!inProximity && !targetHidden) {

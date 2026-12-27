@@ -5,7 +5,10 @@ import com.diogo.entity.Creature;
 import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
 import com.diogo.world.BiomeType;
+import com.diogo.world.ClimateSystem;
+import com.diogo.world.Season;
 import com.diogo.world.TerrainMap;
+import com.diogo.world.WeatherState;
 import com.diogo.world.World;
 
 import javax.swing.*;
@@ -38,6 +41,7 @@ public class WorldCanvas extends JPanel {
     private boolean showGrid = true;
     private boolean showTerrain = true;
     private boolean showBushes = true;
+    private boolean showClimateOverlay = true;
     private boolean showAllVisionCones = false;
     private Consumer<Creature> onSelectionChanged;
 
@@ -77,6 +81,11 @@ public class WorldCanvas extends JPanel {
 
     public void setShowBushes(boolean showBushes) {
         this.showBushes = showBushes;
+        repaint();
+    }
+
+    public void setShowClimateOverlay(boolean showClimateOverlay) {
+        this.showClimateOverlay = showClimateOverlay;
         repaint();
     }
 
@@ -169,6 +178,10 @@ public class WorldCanvas extends JPanel {
                     RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         }
 
+        if (showClimateOverlay) {
+            drawClimateOverlay(g2, w, h);
+        }
+
         if (showGrid) {
             drawSpatialGrid(g2, w, h, world.getGridCellSize());
         }
@@ -243,6 +256,38 @@ public class WorldCanvas extends JPanel {
         };
     }
 
+    private void drawClimateOverlay(Graphics2D g2, double width, double height) {
+        ClimateSystem climate = world.getClimate();
+        Season season = climate.getCurrentSeason();
+        Color seasonalTint = switch (season) {
+            case SPRING -> new Color(220, 228, 205, 4);
+            case SUMMER -> new Color(255, 190, 75, 14);
+            case AUTUMN -> new Color(193, 128, 55, 12);
+            case WINTER -> new Color(115, 177, 235, 22);
+        };
+        g2.setColor(seasonalTint);
+        g2.fillRect(0, 0, (int) width, (int) height);
+
+        if (climate.getCurrentWeather() == WeatherState.DROUGHT) {
+            g2.setColor(new Color(235, 157, 48, 16));
+            g2.fillRect(0, 0, (int) width, (int) height);
+        } else if (climate.getCurrentWeather() == WeatherState.RAIN) {
+            Shape previousClip = g2.getClip();
+            g2.clipRect(0, 0, (int) width, (int) height);
+            g2.setColor(new Color(180, 210, 235, 48));
+            int tickX = (int) (world.getTickCount() % 53);
+            int tickY = (int) (world.getTickCount() % 47);
+            int worldWidth = (int) width;
+            int worldHeight = (int) height;
+            for (int i = 0; i < 160; i++) {
+                int x = ((i * 67) + (tickX * 3)) % (worldWidth + 24) - 12;
+                int y = ((i * 43) + (tickY * 2)) % (worldHeight + 24) - 12;
+                g2.drawLine(x, y, x - 5, y + 12);
+            }
+            g2.setClip(previousClip);
+        }
+    }
+
     private void drawBushes(Graphics2D g2, double width, double height) {
         Ellipse2D.Double shape = new Ellipse2D.Double();
         g2.setStroke(new BasicStroke(1.2f));
@@ -300,8 +345,9 @@ public class WorldCanvas extends JPanel {
         int fillAlpha = highlighted ? 34 : 10;
         int strokeAlpha = highlighted ? 130 : 30;
 
-        double fr = c.getFrontRadius();
-        double pr = c.getProximityRadius();
+        double visionMultiplier = world.getClimate().getVisionRangeMultiplier();
+        double fr = c.getFrontRadius() * visionMultiplier;
+        double pr = c.getProximityRadius() * visionMultiplier;
 
         // Java2D Arc2D mede ângulos no sentido anti-horário, oposto ao eixo Y invertido do ecrã
         double startDeg = -Math.toDegrees(c.getAngle() + c.getFrontHalfAngle());
