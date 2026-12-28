@@ -12,6 +12,7 @@ public class TerrainMap {
     private final double width;
     private final double height;
     private final double cellSize;
+    private final long seed;
     private final int cols;
     private final int rows;
     private final BiomeType[] biomes;
@@ -21,6 +22,10 @@ public class TerrainMap {
     private final double totalPlantWeight;
 
     public TerrainMap(double width, double height, double cellSize) {
+        this(width, height, cellSize, 0L);
+    }
+
+    public TerrainMap(double width, double height, double cellSize, long seed) {
         if (!(width > 0.0) || !(height > 0.0) || !(cellSize > 0.0)
                 || !Double.isFinite(width) || !Double.isFinite(height) || !Double.isFinite(cellSize)) {
             throw new IllegalArgumentException("As dimensões do terreno têm de ser finitas e positivas");
@@ -28,6 +33,7 @@ public class TerrainMap {
         this.width = width;
         this.height = height;
         this.cellSize = cellSize;
+        this.seed = seed;
         this.cols = (int) Math.ceil(width / cellSize);
         this.rows = (int) Math.ceil(height / cellSize);
         int cellCount = cols * rows;
@@ -134,7 +140,8 @@ public class TerrainMap {
         int wrappedY = Math.floorMod(y, frequency);
         long value = ((long) wrappedX * 0x9E3779B97F4A7C15L)
                 ^ ((long) wrappedY * 0xC2B2AE3D27D4EB4FL)
-                ^ ((long) frequency * 0x165667B19E3779F9L);
+                ^ ((long) frequency * 0x165667B19E3779F9L)
+                ^ (seed * 0xD6E8FEB86659FD93L);
         value = (value ^ (value >>> 30)) * 0xBF58476D1CE4E5B9L;
         value = (value ^ (value >>> 27)) * 0x94D049BB133111EBL;
         value ^= value >>> 31;
@@ -201,6 +208,7 @@ public class TerrainMap {
     public int getCols() { return cols; }
     public int getRows() { return rows; }
     public double getCellSize() { return cellSize; }
+    public long getSeed() { return seed; }
 
     private int wrapCol(int col) {
         int mod = col % cols;

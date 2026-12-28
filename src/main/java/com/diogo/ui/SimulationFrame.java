@@ -18,7 +18,8 @@ import java.awt.event.MouseEvent;
 import java.awt.datatransfer.StringSelection;
 import java.util.List;
 import java.util.function.IntConsumer;
-import java.util.function.Supplier;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.LongFunction;
 
 public class SimulationFrame extends JFrame {
     private static final long TELEMETRY_INTERVAL_NANOS = 140_000_000L;
@@ -42,7 +43,7 @@ public class SimulationFrame extends JFrame {
             new BasicStroke(1.5f), new BasicStroke(1.5f), new BasicStroke(1.6f)
     };
 
-    private final Supplier<World> worldFactory;
+    private final LongFunction<World> worldFactory;
     private World world;
     private final WorldCanvas canvas;
     private final SimulationHistory history;
@@ -99,14 +100,15 @@ public class SimulationFrame extends JFrame {
     private JLabel carnDeathsLabel;
     private JLabel inspectorLabel;
     private JLabel chartSectionTitle;
+    private JTextField seedField;
     private JButton playPauseButton;
     private JButton copyDataButton;
     private Timer copyResetTimer;
     private Timer simulationTimer;
 
-    public SimulationFrame(Supplier<World> worldFactory) {
+    public SimulationFrame(LongFunction<World> worldFactory) {
         this.worldFactory = worldFactory;
-        this.world = worldFactory.get();
+        this.world = worldFactory.apply(ThreadLocalRandom.current().nextLong());
         this.history = new SimulationHistory(480);
         this.canvas = new WorldCanvas(world);
         this.chartPanel = new PopulationChartPanel(history);
@@ -221,6 +223,29 @@ public class SimulationFrame extends JFrame {
         btnRow.add(stepButton);
         btnRow.add(resetButton);
         sidebar.add(btnRow);
+
+        JPanel seedRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        seedRow.setOpaque(false);
+        seedRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        seedRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        seedRow.add(createMonoLabel("SEED", TEXT_MUTED, 10));
+        seedField = new JTextField(Long.toString(world.getSeed()), 14);
+        seedField.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        seedField.setForeground(TEXT_PRIMARY);
+        seedField.setBackground(BG_MAIN);
+        seedField.setCaretColor(TEXT_PRIMARY);
+        seedField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_COLOR), new EmptyBorder(3, 5, 3, 5)));
+        seedRow.add(seedField);
+        JButton randomSeedButton = createActionButton("RND");
+        randomSeedButton.setFont(new Font(Font.MONOSPACED, Font.BOLD, 9));
+        randomSeedButton.setMargin(new Insets(1, 4, 1, 4));
+        randomSeedButton.setPreferredSize(new Dimension(44, 24));
+        randomSeedButton.addActionListener(e ->
+                seedField.setText(Long.toString(ThreadLocalRandom.current().nextLong())));
+        seedRow.add(randomSeedButton);
+        sidebar.add(Box.createVerticalStrut(7));
+        sidebar.add(seedRow);
 
         copyDataButton = createActionButton("COPY DATA");
         copyDataButton.setPreferredSize(new Dimension(112, 24));
@@ -399,7 +424,14 @@ public class SimulationFrame extends JFrame {
     }
 
     private void resetSimulation() {
-        this.world = worldFactory.get();
+        long seed = world.getSeed();
+        try {
+            seed = Long.parseLong(seedField.getText().trim());
+        } catch (NumberFormatException ignored) {
+            seedField.setText(Long.toString(world.getSeed()));
+        }
+        this.world = worldFactory.apply(seed);
+        seedField.setText(Long.toString(world.getSeed()));
         this.history.clear();
         recordSample();
         canvas.setWorld(world);

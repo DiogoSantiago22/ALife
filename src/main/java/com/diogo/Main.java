@@ -8,8 +8,8 @@ import javax.swing.*;
 public class Main {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            SimulationFrame frame = new SimulationFrame(() -> {
-                World world = new World(1000, 1000, 9, 900, 25.0, 180.0, 0.35);
+            SimulationFrame frame = new SimulationFrame(seed -> {
+                World world = new World(1000, 1000, 9, 900, 25.0, 180.0, 0.35, seed);
                 world.init(800, 500, 12);
                 return world;
             });

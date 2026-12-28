@@ -571,6 +571,7 @@ public final class BalanceTelemetry {
 
     private void appendConfig(StringBuilder report, World world) {
         report.append("[CONFIG]\n");
+        appendFormat(report, "seed=%d%n", world.getSeed());
         appendFormat(report, "world=%.1fx%.1f plantsPerTick=%d maxPlants=%d slowdownThreshold=%.3f reproductionThreshold=%.3f predatorAbsorptionRate=%.3f%n",
                 world.getWidth(), world.getHeight(), world.getPlantsPerTick(), world.getMaxPlants(),
                 world.getSlowdownThreshold(), world.getReproductionThreshold(), world.getPredatorAbsorptionRate());

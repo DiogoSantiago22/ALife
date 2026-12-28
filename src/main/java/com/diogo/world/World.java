@@ -30,6 +30,7 @@ public class World {
     private final double height;
     private final double halfWidth;
     private final double halfHeight;
+    private final long seed;
     private final List<Plant> plants;
     private final List<Creature> creatures;
     private final List<Creature> newborns;
@@ -70,10 +71,18 @@ public class World {
 
     public World(double width, double height, int plantsPerTick, int maxPlants,
                  double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate) {
+        this(width, height, plantsPerTick, maxPlants, slowdownThreshold, reproductionThreshold,
+                predatorAbsorptionRate, new Random().nextLong());
+    }
+
+    public World(double width, double height, int plantsPerTick, int maxPlants,
+                 double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate,
+                 long seed) {
         this.width = width;
         this.height = height;
         this.halfWidth = width * 0.5;
         this.halfHeight = height * 0.5;
+        this.seed = seed;
         this.plants = new ArrayList<>();
         this.creatures = new ArrayList<>();
         this.newborns = new ArrayList<>();
@@ -85,9 +94,9 @@ public class World {
         this.slowdownThreshold = slowdownThreshold;
         this.reproductionThreshold = reproductionThreshold;
         this.predatorAbsorptionRate = predatorAbsorptionRate;
-        this.random = new Random(123);
+        this.random = new Random(seed);
         this.grid = new SpatialGrid(width, height, GRID_CELL_SIZE);
-        this.terrain = new TerrainMap(width, height, TERRAIN_CELL_SIZE);
+        this.terrain = new TerrainMap(width, height, TERRAIN_CELL_SIZE, seed);
         this.climate = new ClimateSystem(random);
     }
 
@@ -738,6 +747,7 @@ public class World {
     public List<Carcass> getCarcasses() { return carcasses; }
     public double getWidth() { return width; }
     public double getHeight() { return height; }
+    public long getSeed() { return seed; }
     public double getGridCellSize() { return grid.getCellSize(); }
     public int getGridCols() { return grid.getCols(); }
     public int getGridRows() { return grid.getRows(); }
