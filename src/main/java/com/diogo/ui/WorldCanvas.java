@@ -73,13 +73,21 @@ public class WorldCanvas extends JPanel {
             new Color(91, 94, 55), new Color(105, 101, 58), new Color(121, 106, 64),
             new Color(168, 126, 76), new Color(184, 142, 87), new Color(198, 155, 99)
     };
-    private static final Color[] HERB_COLORS = {
-            new Color(104, 207, 220), new Color(82, 183, 212), new Color(139, 218, 228),
-            new Color(190, 225, 214), new Color(124, 191, 201), new Color(173, 206, 194)
+    private static final Color[] HERB_COAT_COLORS = {
+            new Color(61, 93, 49), new Color(67, 100, 51), new Color(73, 107, 53),
+            new Color(80, 114, 55), new Color(88, 121, 57), new Color(96, 128, 59),
+            new Color(105, 134, 60), new Color(114, 139, 61), new Color(124, 143, 62),
+            new Color(135, 145, 63), new Color(146, 146, 64), new Color(158, 148, 67),
+            new Color(171, 152, 73), new Color(185, 160, 85), new Color(201, 173, 106),
+            new Color(223, 198, 143)
     };
-    private static final Color[] CARN_COLORS = {
-            new Color(216, 92, 75), new Color(190, 73, 65), new Color(230, 129, 70),
-            new Color(194, 102, 75), new Color(224, 153, 82), new Color(180, 84, 76)
+    private static final Color[] CARN_COAT_COLORS = {
+            new Color(67, 58, 39), new Color(76, 61, 39), new Color(85, 64, 39),
+            new Color(95, 66, 39), new Color(106, 67, 39), new Color(118, 68, 39),
+            new Color(130, 68, 39), new Color(142, 69, 40), new Color(154, 71, 41),
+            new Color(165, 74, 42), new Color(175, 79, 43), new Color(183, 87, 44),
+            new Color(190, 97, 46), new Color(197, 112, 50), new Color(205, 132, 59),
+            new Color(214, 158, 77)
     };
     private static final Color[] PLANT_SPRING = {
             new Color(107, 218, 105), new Color(76, 195, 91), new Color(142, 222, 113)
@@ -943,9 +951,8 @@ public class WorldCanvas extends JPanel {
                 + c.getId() * 1.618);
         double stride = phase * throttle * radius * (c.getDiet() == Diet.HERBIVORE ? 0.22 : 0.34);
         boolean herbivore = c.getDiet() == Diet.HERBIVORE;
-        Color[] palette = herbivore ? HERB_COLORS : CARN_COLORS;
-        int colorIndex = (int) Math.clamp(Math.round(c.getGenome().getBaseSpeed()
-                * 1.8 + c.getGenome().getRadius() * 0.35), 0L, palette.length - 1L);
+        Color[] palette = herbivore ? HERB_COAT_COLORS : CARN_COAT_COLORS;
+        int colorIndex = (int) Math.round(c.getCoatTone() * (palette.length - 1));
         Color bodyColor = palette[colorIndex];
         double angle = c.getAngle();
         double cos = Math.cos(angle);

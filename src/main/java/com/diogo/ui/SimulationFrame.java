@@ -101,6 +101,7 @@ public class SimulationFrame extends JFrame {
     private JLabel inspectorLabel;
     private JLabel chartSectionTitle;
     private JTextField seedField;
+    private JCheckBox camouflageCheck;
     private JButton playPauseButton;
     private JButton copyDataButton;
     private Timer copyResetTimer;
@@ -319,6 +320,9 @@ public class SimulationFrame extends JFrame {
         JCheckBox terrainCheck = createCheckBox("Terrain Biomes", true);
         terrainCheck.addActionListener(e -> canvas.setShowTerrain(terrainCheck.isSelected()));
 
+        camouflageCheck = createCheckBox("Biome Camouflage", world.isCamouflageEnabled());
+        camouflageCheck.addActionListener(e -> world.setCamouflageEnabled(camouflageCheck.isSelected()));
+
         JCheckBox bushesCheck = createCheckBox("Stealth Bushes", true);
         bushesCheck.addActionListener(e -> canvas.setShowBushes(bushesCheck.isSelected()));
 
@@ -331,6 +335,8 @@ public class SimulationFrame extends JFrame {
         sidebar.add(gridCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(terrainCheck);
+        sidebar.add(Box.createVerticalStrut(4));
+        sidebar.add(camouflageCheck);
         sidebar.add(Box.createVerticalStrut(4));
         sidebar.add(bushesCheck);
         sidebar.add(Box.createVerticalStrut(4));
@@ -431,6 +437,7 @@ public class SimulationFrame extends JFrame {
             seedField.setText(Long.toString(world.getSeed()));
         }
         this.world = worldFactory.apply(seed);
+        this.world.setCamouflageEnabled(camouflageCheck.isSelected());
         seedField.setText(Long.toString(world.getSeed()));
         this.history.clear();
         recordSample();
@@ -651,7 +658,7 @@ public class SimulationFrame extends JFrame {
         String stealthStatus = c.isHidden() ? "HIDDEN" : "VISIBLE";
         double displayEnergy = Math.max(0.0, c.getEnergy());
         inspectorLabel.setText(String.format(
-                "<html>ID #%d [%s] %s<br>Stage   : %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Stamina : %.0f%%<br>Biome   : %s<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d / %d<br>Gen     : %d (Parent #%d)<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
+                "<html>ID #%d [%s] %s<br>Stage   : %s<br>Energy  : %.1f<br>Stomach : %.1f / %.0f (%.0f%%)<br>Hydration: %.1f / %.0f (%.0f%%)<br>Stamina : %.0f%%<br>Biome   : %s<br>Coat    : %.3f<br>Water   : %s<br>Stealth : %s<br>Speed   : %.2f<br>Age     : %d / %d<br>Gen     : %d (Parent #%d)<br>Vision  : %.0fpx / %.0f°<br>Pos     : (%.0f, %.0f)</html>",
                 c.getId(),
                 c.getDiet().name(),
                 status,
@@ -665,6 +672,7 @@ public class SimulationFrame extends JFrame {
                 c.getHydrationRatio() * 100.0,
                 c.getStaminaRatio() * 100.0,
                 world.getBiomeAt(c.getX(), c.getY()).name(),
+                c.getCoatTone(),
                 waterStatus,
                 stealthStatus,
                 c.getBaseSpeed(),

@@ -17,11 +17,19 @@ public class Genome {
     private final double proximityRadius;
     private final double radius;
     private final double hue;
+    private final double coatTone;
     private final double mutationRate;
 
     public Genome(NeuralNetwork brain, double baseSpeed, double maxSpeedLimit,
                   double frontRadius, double frontHalfAngle, double proximityRadius,
                   double radius, double hue, double mutationRate) {
+        this(brain, baseSpeed, maxSpeedLimit, frontRadius, frontHalfAngle, proximityRadius,
+                radius, hue, 0.5, mutationRate);
+    }
+
+    public Genome(NeuralNetwork brain, double baseSpeed, double maxSpeedLimit,
+                  double frontRadius, double frontHalfAngle, double proximityRadius,
+                  double radius, double hue, double coatTone, double mutationRate) {
         this.brain = brain;
         this.baseSpeed = baseSpeed;
         this.maxSpeedLimit = maxSpeedLimit;
@@ -30,19 +38,24 @@ public class Genome {
         this.proximityRadius = Math.min(proximityRadius, frontRadius);
         this.radius = radius;
         this.hue = hue;
+        this.coatTone = Math.clamp(coatTone, 0.0, 1.0);
         this.mutationRate = mutationRate;
     }
 
     public static Genome createHerbivore(Random random) {
         NeuralNetwork brain = new NeuralNetwork(HERBIVORE_INPUTS, 12, 2, random);
         double hue = 0.52 + random.nextDouble(-0.04, 0.04); // azul
-        return new Genome(brain, 2.0, 2.85, 95.0, 1.35, 30.0, 4.0, wrapHue(hue), 0.12);
+        double coatTone = random.nextDouble();
+        return new Genome(brain, 2.0, 2.85, 95.0, 1.35, 30.0, 4.0,
+                wrapHue(hue), coatTone, 0.12);
     }
 
     public static Genome createCarnivore(Random random) {
         NeuralNetwork brain = new NeuralNetwork(CARNIVORE_INPUTS, 10, 2, random);
         double hue = 0.01 + random.nextDouble(-0.03, 0.03); // vermelho/laranja
-        return new Genome(brain, 2.45, 3.45, 115.0, 0.42, 22.0, 6.0, wrapHue(hue), 0.12);
+        double coatTone = random.nextDouble();
+        return new Genome(brain, 2.45, 3.45, 115.0, 0.42, 22.0, 6.0,
+                wrapHue(hue), coatTone, 0.12);
     }
 
     public Genome mutate(Random random) {
@@ -59,8 +72,10 @@ public class Genome {
         double mProxR = Math.min(mutateTrait(proximityRadius, 2.5, 10.0, 45.0, nextMutRate, random), mFrontR);
         double mRadius = mutateTrait(radius, 0.2, 3.5, 7.5, nextMutRate, random);
         double mHue = wrapHue(hue + random.nextGaussian() * 0.012);
+        double mCoatTone = mutateTrait(coatTone, 0.12, 0.0, 1.0, nextMutRate, random);
 
-        return new Genome(mutatedBrain, mSpeed, maxSpeedLimit, mFrontR, mHalfAngle, mProxR, mRadius, mHue, nextMutRate);
+        return new Genome(mutatedBrain, mSpeed, maxSpeedLimit, mFrontR, mHalfAngle,
+                mProxR, mRadius, mHue, mCoatTone, nextMutRate);
     }
 
     private static double mutateTrait(double value, double stepScale, double min, double max,
@@ -84,5 +99,6 @@ public class Genome {
     public double getProximityRadius() { return proximityRadius; }
     public double getRadius() { return radius; }
     public double getHue() { return hue; }
+    public double getCoatTone() { return coatTone; }
     public double getMutationRate() { return mutationRate; }
 }

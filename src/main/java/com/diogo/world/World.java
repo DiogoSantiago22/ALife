@@ -51,6 +51,7 @@ public class World {
     private final ClimateSystem climate;
     private final BalanceTelemetry balanceTelemetry = new BalanceTelemetry();
     private double plantSpawnAccumulator = 0.0;
+    private boolean camouflageEnabled = true;
 
     // Buffers reutilizáveis para zero-allocation
     private final SensorHit plantHit = new SensorHit();
@@ -216,7 +217,8 @@ public class World {
                             if (!other.isAlive() || other == creature) continue;
                             if (other.getDiet() == Diet.CARNIVORE) {
                                 creature.senseClosest(other.getX(), other.getY(), dirX, dirY,
-                                        width, height, other.isHidden(), visionMult, creatureHit);
+                                        width, height, other.isHidden(), visionMult,
+                                        getCamouflageDetectionMultiplier(other), creatureHit);
                             } else {
                                 accumulateFlock(creature, other, effectiveFrontRSq);
                             }
@@ -258,11 +260,13 @@ public class World {
                             if (!other.isAlive() || other == creature) continue;
                             if (other.getDiet() == Diet.HERBIVORE) {
                                 creature.senseClosest(other.getX(), other.getY(), dirX, dirY,
-                                        width, height, other.isHidden(), visionMult, creatureHit);
+                                        width, height, other.isHidden(), visionMult,
+                                        getCamouflageDetectionMultiplier(other), creatureHit);
                             } else {
                                 accumulateFlock(creature, other, effectiveFrontRSq);
                             }
                         }
+
                     }
                 }
 
@@ -285,6 +289,19 @@ public class World {
                 creature.applyBrainOutputs(out[0], out[1], CARNIVORE_MAX_TURN_RATE);
             }
         }
+    }
+
+    private double getCamouflageDetectionMultiplier(Creature target) {
+        if (!camouflageEnabled) return 1.0;
+        BiomeType biome = terrain.getBiomeAt(target.getX(), target.getY());
+        if (biome == BiomeType.WATER) return 1.0;
+        double idealTone = switch (biome) {
+            case FERTILE -> 0.15;
+            case PLAINS -> 0.55;
+            case DESERT -> 0.90;
+            case WATER -> 0.0;
+        };
+        return 0.65 + 0.35 * Math.abs(target.getCoatTone() - idealTone);
     }
 
     private void resetFlockAccumulator() {
@@ -741,6 +758,8 @@ public class World {
     }
 
     public long getTickCount() { return tickCount; }
+    public boolean isCamouflageEnabled() { return camouflageEnabled; }
+    public void setCamouflageEnabled(boolean enabled) { camouflageEnabled = enabled; }
     public List<Plant> getPlants() { return plants; }
     public List<Creature> getCreatures() { return creatures; }
     public List<Bush> getBushes() { return bushes; }

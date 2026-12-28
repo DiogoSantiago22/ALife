@@ -261,6 +261,14 @@ public abstract class Creature {
     public void senseClosest(double targetX, double targetY, double dirX, double dirY,
                              double width, double height, boolean targetHidden,
                              double visionMultiplier, SensorHit bestHit) {
+        senseClosest(targetX, targetY, dirX, dirY, width, height, targetHidden,
+                visionMultiplier, 1.0, bestHit);
+    }
+
+    public void senseClosest(double targetX, double targetY, double dirX, double dirY,
+                             double width, double height, boolean targetHidden,
+                             double visionMultiplier, double targetDetectionMultiplier,
+                             SensorHit bestHit) {
         double dx = targetX - this.x;
         double dy = targetY - this.y;
 
@@ -271,7 +279,8 @@ public abstract class Creature {
         else if (dy < -height * 0.5) dy += height;
 
         double distSq = dx * dx + dy * dy;
-        double multiplierSq = visionMultiplier * visionMultiplier;
+        double effectiveMultiplier = visionMultiplier * targetDetectionMultiplier;
+        double multiplierSq = effectiveMultiplier * effectiveMultiplier;
         double effectiveFrontRadiusSq = frontRadiusSq * multiplierSq;
         double effectiveProximityRadiusSq = proximityRadiusSq * multiplierSq;
 
@@ -323,6 +332,7 @@ public abstract class Creature {
 
     // Getters de UI e SpatialGrid
     public double getRadius() { return genome.getRadius(); }
+    public double getCoatTone() { return genome.getCoatTone(); }
     public double getBaseSpeed() { return genome.getBaseSpeed(); }
     public double getFrontRadius() { return genome.getFrontRadius(); }
     public double getFrontRadiusSq() { return frontRadiusSq; }

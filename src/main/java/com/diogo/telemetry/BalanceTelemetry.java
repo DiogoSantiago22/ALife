@@ -16,22 +16,22 @@ import java.util.Locale;
 public final class BalanceTelemetry {
     private static final int HERBIVORE = 0;
     private static final int CARNIVORE = 1;
-    private static final int TRAIT_COUNT = 6;
+    private static final int TRAIT_COUNT = 7;
     private static final int EXPOSURE_STATE_COUNT = 7;
     private static final int MAX_SAMPLES = 64;
-    private static final int LIVE_METRIC_COUNT = 12;
+    private static final int LIVE_METRIC_COUNT = 13;
     private static final Season[] SEASONS = Season.values();
     private static final WeatherState[] WEATHER_STATES = WeatherState.values();
     private static final String[] LIVE_METRIC_NAMES = {
             "speed", "radius", "vision", "halfAngleDeg", "proxRadius", "mutRate",
-            "energy", "stomachRatio", "hydrationRatio", "throttle", "age", "generation"
+            "energy", "stomachRatio", "hydrationRatio", "throttle", "age", "generation", "coatTone"
     };
     private static final String[] EXPOSURE_STATE_NAMES = {
             "hidden", "digesting", "fullSatiety", "nearWater",
             "lowHydration", "dehydrated", "lowEnergy"
     };
     private static final String CSV_FORMAT =
-            "%d,%s,%s,%.3f,%d,%d,%d,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%d,%d,%d,%d,%d,%d,%d,%.2f%n";
+            "%d,%s,%s,%.3f,%d,%d,%d,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%d,%.2f%n";
 
     private final double[] herbSpeciesConfig = new double[7];
     private final double[] carnSpeciesConfig = new double[7];
@@ -134,6 +134,8 @@ public final class BalanceTelemetry {
     private final double[] sampleCarnAvgHalfAngleDeg = new double[MAX_SAMPLES];
     private final double[] sampleHerbAvgMutationRate = new double[MAX_SAMPLES];
     private final double[] sampleCarnAvgMutationRate = new double[MAX_SAMPLES];
+    private final double[] sampleHerbAvgCoatTone = new double[MAX_SAMPLES];
+    private final double[] sampleCarnAvgCoatTone = new double[MAX_SAMPLES];
     private final double[] sampleTotalSysEnergy = new double[MAX_SAMPLES];
 
     public void initialize(World world, int initialPlants, int initialHerbivores,
@@ -374,6 +376,7 @@ public final class BalanceTelemetry {
         double herbVision = 0.0, carnVision = 0.0;
         double herbHalfAngle = 0.0, carnHalfAngle = 0.0;
         double herbMutation = 0.0, carnMutation = 0.0;
+        double herbCoatTone = 0.0, carnCoatTone = 0.0;
 
         List<Plant> plantList = world.getPlants();
         for (int i = 0; i < plantList.size(); i++) systemEnergy += plantList.get(i).getEnergy();
@@ -391,6 +394,7 @@ public final class BalanceTelemetry {
                 herbVision += creature.getFrontRadius();
                 herbHalfAngle += Math.toDegrees(creature.getFrontHalfAngle());
                 herbMutation += creature.getGenome().getMutationRate();
+                herbCoatTone += creature.getCoatTone();
             } else {
                 carns++;
                 carnEnergy += creature.getEnergy();
@@ -400,6 +404,7 @@ public final class BalanceTelemetry {
                 carnVision += creature.getFrontRadius();
                 carnHalfAngle += Math.toDegrees(creature.getFrontHalfAngle());
                 carnMutation += creature.getGenome().getMutationRate();
+                carnCoatTone += creature.getCoatTone();
             }
         }
 
@@ -425,6 +430,8 @@ public final class BalanceTelemetry {
         sampleCarnAvgHalfAngleDeg[index] = average(carnHalfAngle, carns);
         sampleHerbAvgMutationRate[index] = average(herbMutation, herbs);
         sampleCarnAvgMutationRate[index] = average(carnMutation, carns);
+        sampleHerbAvgCoatTone[index] = average(herbCoatTone, herbs);
+        sampleCarnAvgCoatTone[index] = average(carnCoatTone, carns);
         sampleHerbMaxGen[index] = maxHerbivoreGeneration;
         sampleCarnMaxGen[index] = maxCarnivoreGeneration;
         sampleHerbDeathP[index] = herbDeathsPredation;
@@ -495,6 +502,8 @@ public final class BalanceTelemetry {
         compact(sampleCarnAvgHalfAngleDeg);
         compact(sampleHerbAvgMutationRate);
         compact(sampleCarnAvgMutationRate);
+        compact(sampleHerbAvgCoatTone);
+        compact(sampleCarnAvgCoatTone);
         compact(sampleTotalSysEnergy);
         sampleCount = MAX_SAMPLES / 2;
         sampleInterval *= 2;
@@ -534,6 +543,7 @@ public final class BalanceTelemetry {
         sums[3] += Math.toDegrees(creature.getFrontHalfAngle());
         sums[4] += creature.getProximityRadius();
         sums[5] += creature.getGenome().getMutationRate();
+        sums[6] += creature.getCoatTone();
     }
 
     private static double average(double sum, long count) {
@@ -572,6 +582,7 @@ public final class BalanceTelemetry {
     private void appendConfig(StringBuilder report, World world) {
         report.append("[CONFIG]\n");
         appendFormat(report, "seed=%d%n", world.getSeed());
+        appendFormat(report, "camouflage=%s%n", world.isCamouflageEnabled());
         appendFormat(report, "world=%.1fx%.1f plantsPerTick=%d maxPlants=%d slowdownThreshold=%.3f reproductionThreshold=%.3f predatorAbsorptionRate=%.3f%n",
                 world.getWidth(), world.getHeight(), world.getPlantsPerTick(), world.getMaxPlants(),
                 world.getSlowdownThreshold(), world.getReproductionThreshold(), world.getPredatorAbsorptionRate());
@@ -649,10 +660,10 @@ public final class BalanceTelemetry {
     }
 
     private static void appendTraitSide(StringBuilder report, String label, long count, double[] sums) {
-        appendFormat(report, "%s[n=%d speed=%.3f radius=%.3f vision=%.3f halfAngleDeg=%.2f proxRadius=%.3f mutRate=%.4f]",
+        appendFormat(report, "%s[n=%d speed=%.3f radius=%.3f vision=%.3f halfAngleDeg=%.2f proxRadius=%.3f mutRate=%.4f coatTone=%.3f]",
                 label, count, average(sums[0], count), average(sums[1], count),
                 average(sums[2], count), average(sums[3], count),
-                average(sums[4], count), average(sums[5], count));
+                average(sums[4], count), average(sums[5], count), average(sums[6], count));
     }
 
     private void appendEnergy(StringBuilder report) {
@@ -743,6 +754,7 @@ public final class BalanceTelemetry {
             addLiveMetric(sums, minima, maxima, 9, creature.getThrottle());
             addLiveMetric(sums, minima, maxima, 10, creature.getAge());
             addLiveMetric(sums, minima, maxima, 11, creature.getGeneration());
+            addLiveMetric(sums, minima, maxima, 12, creature.getCoatTone());
         }
         if (count == 0) {
             report.append(name).append(": none\n");
@@ -765,7 +777,7 @@ public final class BalanceTelemetry {
 
     private void appendTimeSeries(StringBuilder report, World world) {
         report.append("[TIME_SERIES_CSV]\n");
-        report.append("tick,season,weather,temp,plants,h,c,hE,cE,hHyd,cHyd,hSpd,cSpd,hRad,cRad,hVis,cVis,hAng,cAng,hMut,cMut,hMaxGen,cMaxGen,hDP,hDS,hDD,cDS,cDD,sysE\n");
+        report.append("tick,season,weather,temp,plants,h,c,hE,cE,hHyd,cHyd,hSpd,cSpd,hRad,cRad,hVis,cVis,hAng,cAng,hMut,cMut,hCoat,cCoat,hMaxGen,cMaxGen,hDP,hDS,hDD,cDS,cDD,sysE\n");
         for (int i = 0; i < sampleCount; i++) {
             appendSampleCsvRow(report, i);
         }
@@ -782,7 +794,8 @@ public final class BalanceTelemetry {
                 sampleCarnAvgHydration[i], sampleHerbAvgSpeed[i], sampleCarnAvgSpeed[i],
                 sampleHerbAvgRadius[i], sampleCarnAvgRadius[i], sampleHerbAvgVision[i],
                 sampleCarnAvgVision[i], sampleHerbAvgHalfAngleDeg[i], sampleCarnAvgHalfAngleDeg[i],
-                sampleHerbAvgMutationRate[i], sampleCarnAvgMutationRate[i], sampleHerbMaxGen[i],
+                sampleHerbAvgMutationRate[i], sampleCarnAvgMutationRate[i],
+                sampleHerbAvgCoatTone[i], sampleCarnAvgCoatTone[i], sampleHerbMaxGen[i],
                 sampleCarnMaxGen[i], sampleHerbDeathP[i], sampleHerbDeathS[i], sampleHerbDeathD[i],
                 sampleCarnDeathS[i], sampleCarnDeathD[i], sampleTotalSysEnergy[i]);
     }
@@ -796,6 +809,7 @@ public final class BalanceTelemetry {
         double herbVision = 0.0, carnVision = 0.0;
         double herbHalfAngle = 0.0, carnHalfAngle = 0.0;
         double herbMutation = 0.0, carnMutation = 0.0;
+        double herbCoatTone = 0.0, carnCoatTone = 0.0;
         double systemEnergy = 0.0;
         List<Plant> plants = world.getPlants();
         for (int i = 0; i < plants.size(); i++) systemEnergy += plants.get(i).getEnergy();
@@ -813,6 +827,7 @@ public final class BalanceTelemetry {
                 herbVision += creature.getFrontRadius();
                 herbHalfAngle += Math.toDegrees(creature.getFrontHalfAngle());
                 herbMutation += creature.getGenome().getMutationRate();
+                herbCoatTone += creature.getCoatTone();
             } else {
                 carns++;
                 carnEnergy += creature.getEnergy();
@@ -822,6 +837,7 @@ public final class BalanceTelemetry {
                 carnVision += creature.getFrontRadius();
                 carnHalfAngle += Math.toDegrees(creature.getFrontHalfAngle());
                 carnMutation += creature.getGenome().getMutationRate();
+                carnCoatTone += creature.getCoatTone();
             }
         }
         ClimateSystem climate = world.getClimate();
@@ -831,7 +847,8 @@ public final class BalanceTelemetry {
                 average(herbSpeed, herbs), average(carnSpeed, carns), average(herbRadius, herbs),
                 average(carnRadius, carns), average(herbVision, herbs), average(carnVision, carns),
                 average(herbHalfAngle, herbs), average(carnHalfAngle, carns),
-                average(herbMutation, herbs), average(carnMutation, carns), maxHerbivoreGeneration,
+                average(herbMutation, herbs), average(carnMutation, carns),
+                average(herbCoatTone, herbs), average(carnCoatTone, carns), maxHerbivoreGeneration,
                 maxCarnivoreGeneration, herbDeathsPredation, herbDeathsStarvation, herbDeathsDehydration,
                 carnDeathsStarvation, carnDeathsDehydration, systemEnergy);
     }
@@ -842,13 +859,15 @@ public final class BalanceTelemetry {
                                      double carnHydration, double herbSpeed, double carnSpeed,
                                      double herbRadius, double carnRadius, double herbVision,
                                      double carnVision, double herbHalfAngle, double carnHalfAngle,
-                                     double herbMutation, double carnMutation, int herbMaxGen,
+                                     double herbMutation, double carnMutation,
+                                     double herbCoatTone, double carnCoatTone, int herbMaxGen,
                                      int carnMaxGen, long herbDeathP, long herbDeathS, long herbDeathD,
                                      long carnDeathS, long carnDeathD, double systemEnergy) {
         report.append(String.format(Locale.US, CSV_FORMAT, tick, season, weather, temperature,
                 plants, herbs, carns, herbEnergy, carnEnergy, herbHydration, carnHydration,
                 herbSpeed, carnSpeed, herbRadius, carnRadius, herbVision, carnVision,
-                herbHalfAngle, carnHalfAngle, herbMutation, carnMutation, herbMaxGen, carnMaxGen,
+                herbHalfAngle, carnHalfAngle, herbMutation, carnMutation,
+                herbCoatTone, carnCoatTone, herbMaxGen, carnMaxGen,
                 herbDeathP, herbDeathS, herbDeathD, carnDeathS, carnDeathD, systemEnergy));
     }
 
