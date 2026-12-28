@@ -13,6 +13,7 @@ public class TerrainMap {
     private final double height;
     private final double cellSize;
     private final long seed;
+    private final TerrainLayout layout;
     private final int cols;
     private final int rows;
     private final BiomeType[] biomes;
@@ -26,16 +27,28 @@ public class TerrainMap {
     }
 
     public TerrainMap(double width, double height, double cellSize, long seed) {
+        this(width, height, cellSize, seed, TerrainLayout.NATURAL);
+    }
+
+    public TerrainMap(double width, double height, double cellSize, long seed,
+                      TerrainLayout layout) {
         if (!(width > 0.0) || !(height > 0.0) || !(cellSize > 0.0)
                 || !Double.isFinite(width) || !Double.isFinite(height) || !Double.isFinite(cellSize)) {
             throw new IllegalArgumentException("As dimensões do terreno têm de ser finitas e positivas");
+        }
+        if (layout == null) {
+            throw new IllegalArgumentException("O layout do terreno é obrigatório");
         }
         this.width = width;
         this.height = height;
         this.cellSize = cellSize;
         this.seed = seed;
+        this.layout = layout;
         this.cols = (int) Math.ceil(width / cellSize);
         this.rows = (int) Math.ceil(height / cellSize);
+        if (layout == TerrainLayout.SPLIT_BIOMES && cols < 2) {
+            throw new IllegalArgumentException("O terreno dividido precisa de pelo menos duas colunas");
+        }
         int cellCount = cols * rows;
         this.biomes = new BiomeType[cellCount];
         this.nearWater = new boolean[cellCount];
@@ -44,10 +57,15 @@ public class TerrainMap {
 
         for (int row = 0; row < rows; row++) {
             for (int col = 0; col < cols; col++) {
-                double value = periodicNoise(col, row);
-                BiomeType biome = value < WATER_THRESHOLD ? BiomeType.WATER
-                        : value < FERTILE_THRESHOLD ? BiomeType.FERTILE
-                        : value < PLAINS_THRESHOLD ? BiomeType.PLAINS : BiomeType.DESERT;
+                BiomeType biome;
+                if (layout == TerrainLayout.NATURAL) {
+                    double value = periodicNoise(col, row);
+                    biome = value < WATER_THRESHOLD ? BiomeType.WATER
+                            : value < FERTILE_THRESHOLD ? BiomeType.FERTILE
+                            : value < PLAINS_THRESHOLD ? BiomeType.PLAINS : BiomeType.DESERT;
+                } else {
+                    biome = splitBiome(col, row);
+                }
                 biomes[row * cols + col] = biome;
             }
         }
@@ -119,6 +137,32 @@ public class TerrainMap {
         double coarse = valueNoise(col, row, 5);
         double fine = valueNoise(col, row, 10);
         return (coarse * 0.65) + (fine * 0.35);
+    }
+
+    private BiomeType splitBiome(int col, int row) {
+        int splitCol = cols / 2;
+        boolean leftSide = col < splitCol;
+        int sideWidth = leftSide ? splitCol : cols - splitCol;
+        int side = leftSide ? 0 : 1;
+        int sideCol = leftSide ? col : col - splitCol;
+        int centerCol = sideWidth <= 2 ? sideWidth / 2
+                : 1 + Math.floorMod(seedOffset(side, 0x9E3779B97F4A7C15L), sideWidth - 2);
+        int centerRow = rows <= 2 ? Math.floorMod(seedOffset(side, 0xC2B2AE3D27D4EB4FL), rows)
+                : 1 + Math.floorMod(seedOffset(side, 0xC2B2AE3D27D4EB4FL), rows - 2);
+        int dx = Math.abs(sideCol - centerCol);
+        int dy = Math.abs(row - centerRow);
+        if ((dx * dx) + (dy * dy) <= 2) {
+            return BiomeType.WATER;
+        }
+        return leftSide ? BiomeType.FERTILE : BiomeType.DESERT;
+    }
+
+    private int seedOffset(int side, long salt) {
+        long value = seed ^ salt ^ ((long) side * 0x165667B19E3779F9L);
+        value = (value ^ (value >>> 30)) * 0xBF58476D1CE4E5B9L;
+        value = (value ^ (value >>> 27)) * 0x94D049BB133111EBL;
+        value ^= value >>> 31;
+        return (int) (value ^ (value >>> 32));
     }
 
     private double valueNoise(int col, int row, int frequency) {
@@ -209,6 +253,7 @@ public class TerrainMap {
     public int getRows() { return rows; }
     public double getCellSize() { return cellSize; }
     public long getSeed() { return seed; }
+    public TerrainLayout getLayout() { return layout; }
 
     private int wrapCol(int col) {
         int mod = col % cols;

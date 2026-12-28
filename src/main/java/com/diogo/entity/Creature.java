@@ -189,6 +189,11 @@ public abstract class Creature {
 
     public abstract Creature reproduce(double reproductionThreshold, long childId, Random random);
 
+    public Creature reproduce(double reproductionThreshold, long childId,
+                              Random random, double mutationMultiplier) {
+        return reproduce(reproductionThreshold, childId, random);
+    }
+
     public void die() {
         if (deathCause == DeathCause.ALIVE) {
             die(DeathCause.STARVATION);

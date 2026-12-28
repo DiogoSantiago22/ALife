@@ -5,6 +5,8 @@ import com.diogo.entity.Diet;
 import com.diogo.entity.Plant;
 import com.diogo.telemetry.BalanceTelemetry;
 import com.diogo.world.Season;
+import com.diogo.world.ScenarioPreset;
+import com.diogo.world.SimulationConfig;
 import com.diogo.world.World;
 import com.diogo.world.WeatherState;
 
@@ -22,9 +24,9 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.datatransfer.StringSelection;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.IntConsumer;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.LongFunction;
 
 public class SimulationFrame extends JFrame {
     private static final long TELEMETRY_INTERVAL_NANOS = 140_000_000L;
@@ -48,8 +50,9 @@ public class SimulationFrame extends JFrame {
             new BasicStroke(1.5f), new BasicStroke(1.5f), new BasicStroke(1.6f)
     };
 
-    private final LongFunction<World> worldFactory;
+    private final BiFunction<Long, SimulationConfig, World> worldFactory;
     private World world;
+    private ScenarioPreset selectedPreset = ScenarioPreset.DEFAULT_BALANCED;
     private final WorldCanvas canvas;
     private final SimulationHistory history;
     private final PopulationChartPanel chartPanel;
@@ -109,15 +112,17 @@ public class SimulationFrame extends JFrame {
     private JDialog neuralNetworkDialog;
     private JLabel chartSectionTitle;
     private JTextField seedField;
+    private JComboBox<ScenarioPreset> scenarioSelector;
     private JCheckBox camouflageCheck;
     private JButton playPauseButton;
     private JButton copyDataButton;
     private Timer copyResetTimer;
     private Timer simulationTimer;
 
-    public SimulationFrame(LongFunction<World> worldFactory) {
+    public SimulationFrame(BiFunction<Long, SimulationConfig, World> worldFactory) {
         this.worldFactory = worldFactory;
-        this.world = worldFactory.apply(ThreadLocalRandom.current().nextLong());
+        this.world = worldFactory.apply(ThreadLocalRandom.current().nextLong(),
+                selectedPreset.getConfig());
         this.history = new SimulationHistory(480);
         this.canvas = new WorldCanvas(world);
         this.chartPanel = new PopulationChartPanel(history);
@@ -255,6 +260,48 @@ public class SimulationFrame extends JFrame {
         seedRow.add(randomSeedButton);
         sidebar.add(Box.createVerticalStrut(7));
         sidebar.add(seedRow);
+
+        JPanel scenarioRow = new JPanel(new BorderLayout(6, 0));
+        scenarioRow.setOpaque(false);
+        scenarioRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        scenarioRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        scenarioRow.add(createMonoLabel("SCENARIO", TEXT_MUTED, 10), BorderLayout.WEST);
+        scenarioSelector = new JComboBox<>(ScenarioPreset.values());
+        scenarioSelector.setSelectedItem(selectedPreset);
+        scenarioSelector.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 10));
+        scenarioSelector.setBackground(BG_MAIN);
+        scenarioSelector.setForeground(TEXT_PRIMARY);
+        scenarioSelector.setFocusable(false);
+        scenarioSelector.setToolTipText(selectedPreset.getDescription()
+                + " Selecting a scenario loads it immediately using the current seed.");
+        scenarioSelector.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list,
+                        value instanceof ScenarioPreset preset ? preset.getShortName() : value,
+                        index, isSelected, cellHasFocus);
+                setOpaque(true);
+                setBackground(isSelected ? CHART_BUTTON_ACTIVE : BG_MAIN);
+                setForeground(isSelected ? TEXT_PRIMARY : TEXT_MUTED);
+                if (value instanceof ScenarioPreset preset) {
+                    setToolTipText(preset.getDescription());
+                }
+                return this;
+            }
+        });
+        scenarioSelector.addActionListener(e -> {
+            Object value = scenarioSelector.getSelectedItem();
+            if (value instanceof ScenarioPreset preset && preset != selectedPreset) {
+                selectedPreset = preset;
+                scenarioSelector.setToolTipText(preset.getDescription()
+                        + " Selecting a scenario loads it immediately using the current seed.");
+                resetSimulation();
+            }
+        });
+        scenarioRow.add(scenarioSelector, BorderLayout.CENTER);
+        sidebar.add(Box.createVerticalStrut(5));
+        sidebar.add(scenarioRow);
 
         copyDataButton = createActionButton("COPY DATA");
         copyDataButton.setPreferredSize(new Dimension(112, 24));
@@ -536,8 +583,9 @@ public class SimulationFrame extends JFrame {
         } catch (NumberFormatException ignored) {
             seedField.setText(Long.toString(world.getSeed()));
         }
-        this.world = worldFactory.apply(seed);
-        this.world.setCamouflageEnabled(camouflageCheck.isSelected());
+        SimulationConfig config = selectedPreset.getConfig();
+        this.world = worldFactory.apply(seed, config);
+        camouflageCheck.setSelected(config.isCamouflageEnabled());
         seedField.setText(Long.toString(world.getSeed()));
         this.history.clear();
         recordSample();

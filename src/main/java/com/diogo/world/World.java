@@ -17,7 +17,6 @@ public class World {
     private static final int MAX_CARCASSES = 120;
     private static final int CARCASS_MAX_DECAY_TICKS = 320;
     private static final double CARCASS_BASE_ENERGY = 10.0;
-    private static final int INITIAL_BUSHES = 28;
     private static final double MIN_BUSH_RADIUS = 22.0;
     private static final double MAX_BUSH_RADIUS = 38.0;
     private static final double PLANT_NEAR_BUSH_CHANCE = 0.10;
@@ -31,6 +30,8 @@ public class World {
     private final double halfWidth;
     private final double halfHeight;
     private final long seed;
+    private final SimulationConfig config;
+    private final int initialBushes;
     private final List<Plant> plants;
     private final List<Creature> creatures;
     private final List<Creature> newborns;
@@ -79,15 +80,37 @@ public class World {
     public World(double width, double height, int plantsPerTick, int maxPlants,
                  double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate,
                  long seed) {
+        this(width, height, plantsPerTick, maxPlants, slowdownThreshold, reproductionThreshold,
+                predatorAbsorptionRate, seed,
+                new SimulationConfig(maxPlants, plantsPerTick, 500, 12, 28, 1.0, true,
+                        TerrainLayout.NATURAL, 1.0,
+                        TemperatureMode.SEASONAL, "CUSTOM"));
+    }
+
+    public World(double width, double height, double slowdownThreshold,
+                 double reproductionThreshold, double predatorAbsorptionRate,
+                 long seed, SimulationConfig config) {
+        this(width, height, config.getPlantsPerTick(), config.getMaxPlants(), slowdownThreshold,
+                reproductionThreshold, predatorAbsorptionRate, seed, config);
+    }
+
+    private World(double width, double height, int plantsPerTick, int maxPlants,
+                  double slowdownThreshold, double reproductionThreshold, double predatorAbsorptionRate,
+                  long seed, SimulationConfig config) {
+        if (config == null) {
+            throw new IllegalArgumentException("A configuração da simulação é obrigatória");
+        }
         this.width = width;
         this.height = height;
         this.halfWidth = width * 0.5;
         this.halfHeight = height * 0.5;
         this.seed = seed;
+        this.config = config;
+        this.initialBushes = config.getInitialBushes();
         this.plants = new ArrayList<>();
         this.creatures = new ArrayList<>();
         this.newborns = new ArrayList<>();
-        this.bushes = new ArrayList<>(INITIAL_BUSHES);
+        this.bushes = new ArrayList<>(initialBushes);
         this.tickCount = 0;
         this.nextEntityId = 1;
         this.plantsPerTick = plantsPerTick;
@@ -95,16 +118,19 @@ public class World {
         this.slowdownThreshold = slowdownThreshold;
         this.reproductionThreshold = reproductionThreshold;
         this.predatorAbsorptionRate = predatorAbsorptionRate;
+        this.camouflageEnabled = config.isCamouflageEnabled();
         this.random = new Random(seed);
         this.grid = new SpatialGrid(width, height, GRID_CELL_SIZE);
-        this.terrain = new TerrainMap(width, height, TERRAIN_CELL_SIZE, seed);
-        this.climate = new ClimateSystem(random);
+        this.terrain = new TerrainMap(width, height, TERRAIN_CELL_SIZE, seed,
+                config.getTerrainLayout());
+        this.climate = new ClimateSystem(random, config.getDroughtMultiplier(),
+                config.getTemperatureMode());
     }
 
     public void init(int initialPlants, int initialHerbivores, int initialCarnivores) {
         bushes.clear();
         grid.clearBushes();
-        for (int i = 0; i < INITIAL_BUSHES; i++) {
+        for (int i = 0; i < initialBushes; i++) {
             spawnBush();
         }
         for (int i = 0; i < initialPlants; i++) spawnPlant();
@@ -301,7 +327,11 @@ public class World {
             case DESERT -> 0.90;
             case WATER -> 0.0;
         };
-        return 0.65 + 0.35 * Math.abs(target.getCoatTone() - idealTone);
+        double toneDifference = Math.abs(target.getCoatTone() - idealTone);
+        if (target.getDiet() == Diet.HERBIVORE) {
+            return 0.75 + 0.25 * toneDifference;
+        }
+        return 0.90 + 0.10 * toneDifference;
     }
 
     private void resetFlockAccumulator() {
@@ -542,7 +572,8 @@ public class World {
             if (!creature.isAlive()) continue;
 
             double parentEnergyBefore = creature.getEnergy();
-            Creature child = creature.reproduce(reproductionThreshold, nextEntityId, random);
+            Creature child = creature.reproduce(reproductionThreshold, nextEntityId, random,
+                    config.getMutationMultiplier());
             if (child != null) {
                 child.setLineage(creature.getGeneration() + 1, creature.getId());
                 balanceTelemetry.recordBirth(creature, child, parentEnergyBefore, tickCount);
@@ -767,6 +798,12 @@ public class World {
     public double getWidth() { return width; }
     public double getHeight() { return height; }
     public long getSeed() { return seed; }
+    public SimulationConfig getSimulationConfig() { return config; }
+    public String getPresetName() { return config.getPresetName(); }
+    public double getMutationMultiplier() { return config.getMutationMultiplier(); }
+    public double getDroughtMultiplier() { return config.getDroughtMultiplier(); }
+    public TemperatureMode getTemperatureMode() { return config.getTemperatureMode(); }
+    public TerrainLayout getTerrainLayout() { return config.getTerrainLayout(); }
     public double getGridCellSize() { return grid.getCellSize(); }
     public int getGridCols() { return grid.getCols(); }
     public int getGridRows() { return grid.getRows(); }

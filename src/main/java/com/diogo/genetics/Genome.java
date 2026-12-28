@@ -78,6 +78,54 @@ public class Genome {
                 mProxR, mRadius, mHue, mCoatTone, nextMutRate);
     }
 
+    public Genome mutate(Random random, double mutationMultiplier) {
+        if (!Double.isFinite(mutationMultiplier) || mutationMultiplier < 0.0) {
+            throw new IllegalArgumentException("O multiplicador de mutação tem de ser finito e não negativo");
+        }
+        if (mutationMultiplier == 1.0) {
+            return mutate(random);
+        }
+        if (mutationMultiplier == 0.0) {
+            return this;
+        }
+
+        double nextMutRate = Math.clamp(
+                mutationRate + (random.nextDouble() < Math.min(1.0, 0.2 * mutationMultiplier)
+                        ? random.nextGaussian() * 0.015 * mutationMultiplier : 0.0),
+                0.03, 0.25
+        );
+        NeuralNetwork mutatedBrain = brain.copyAndMutate(
+                nextMutRate * mutationMultiplier, random, mutationMultiplier);
+        double scaledRate = Math.min(1.0, nextMutRate * mutationMultiplier);
+        double mSpeed = mutateTraitScaled(baseSpeed, 0.08, 1.1, maxSpeedLimit,
+                scaledRate, mutationMultiplier, random);
+        double mFrontR = mutateTraitScaled(frontRadius, 5.0, 45.0, 135.0,
+                scaledRate, mutationMultiplier, random);
+        double mHalfAngle = mutateTraitScaled(frontHalfAngle, 0.08, 0.25, 2.2,
+                scaledRate, mutationMultiplier, random);
+        double mProxR = Math.min(mutateTraitScaled(proximityRadius, 2.5, 10.0, 45.0,
+                scaledRate, mutationMultiplier, random), mFrontR);
+        double mRadius = mutateTraitScaled(radius, 0.2, 3.5, 7.5,
+                scaledRate, mutationMultiplier, random);
+        double mHue = hue;
+        if (random.nextDouble() < Math.min(1.0, mutationMultiplier)) {
+            mHue = wrapHue(hue + random.nextGaussian() * 0.012 * mutationMultiplier);
+        }
+        double mCoatTone = mutateTraitScaled(coatTone, 0.12, 0.0, 1.0,
+                scaledRate, mutationMultiplier, random);
+
+        return new Genome(mutatedBrain, mSpeed, maxSpeedLimit, mFrontR, mHalfAngle,
+                mProxR, mRadius, mHue, mCoatTone, nextMutRate);
+    }
+
+    private static double mutateTraitScaled(double value, double stepScale, double min, double max,
+                                            double rate, double amplitudeMultiplier, Random random) {
+        if (random.nextDouble() < rate) {
+            value += random.nextGaussian() * stepScale * amplitudeMultiplier;
+        }
+        return Math.clamp(value, min, max);
+    }
+
     private static double mutateTrait(double value, double stepScale, double min, double max,
                                       double rate, Random random) {
         if (random.nextDouble() < rate) {

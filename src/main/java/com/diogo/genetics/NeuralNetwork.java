@@ -93,6 +93,18 @@ public class NeuralNetwork {
         return new NeuralNetwork(inputSize, hiddenSize, outputSize, childIH, childHO);
     }
 
+    public NeuralNetwork copyAndMutate(double mutationRate, Random random, double amplitudeMultiplier) {
+        if (amplitudeMultiplier == 1.0) {
+            return copyAndMutate(mutationRate, random);
+        }
+        double[] childIH = weightsIH.clone();
+        double[] childHO = weightsHO.clone();
+        double scaledRate = Math.clamp(mutationRate, 0.0, 1.0);
+        mutateArrayScaled(childIH, scaledRate, amplitudeMultiplier, random);
+        mutateArrayScaled(childHO, scaledRate, amplitudeMultiplier, random);
+        return new NeuralNetwork(inputSize, hiddenSize, outputSize, childIH, childHO);
+    }
+
     private void mutateArray(double[] weights, double mutationRate, Random random) {
         for (int i = 0; i < weights.length; i++) {
             if (random.nextDouble() < mutationRate) {
@@ -102,6 +114,20 @@ public class NeuralNetwork {
                 } else {
                     // Deriva fina (92%): ajuste gradual de reflexos existentes
                     weights[i] += random.nextGaussian() * 0.15;
+                }
+                weights[i] = Math.clamp(weights[i], -5.0, 5.0);
+            }
+        }
+    }
+
+    private void mutateArrayScaled(double[] weights, double mutationRate,
+                                   double amplitudeMultiplier, Random random) {
+        for (int i = 0; i < weights.length; i++) {
+            if (random.nextDouble() < mutationRate) {
+                if (random.nextDouble() < 0.08) {
+                    weights[i] += random.nextGaussian() * 0.75 * amplitudeMultiplier;
+                } else {
+                    weights[i] += random.nextGaussian() * 0.15 * amplitudeMultiplier;
                 }
                 weights[i] = Math.clamp(weights[i], -5.0, 5.0);
             }

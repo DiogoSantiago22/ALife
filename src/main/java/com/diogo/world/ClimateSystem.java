@@ -11,6 +11,8 @@ public final class ClimateSystem {
 
     private static final Season[] SEASONS = Season.values();
 
+    private final double droughtMultiplier;
+    private final TemperatureMode temperatureMode;
     private int year = 1;
     private Season currentSeason = Season.SPRING;
     private WeatherState currentWeather = WeatherState.CLEAR;
@@ -26,6 +28,20 @@ public final class ClimateSystem {
     private double dayNightVisionMultiplier;
 
     public ClimateSystem(Random random) {
+        this(random, 1.0, TemperatureMode.SEASONAL);
+    }
+
+    public ClimateSystem(Random random, double droughtMultiplier,
+                         TemperatureMode temperatureMode) {
+        if (!Double.isFinite(droughtMultiplier) || droughtMultiplier < 0.0
+                || temperatureMode == null) {
+            throw new IllegalArgumentException("A configuração climática não é válida");
+        }
+        this.droughtMultiplier = droughtMultiplier;
+        this.temperatureMode = temperatureMode;
+        if (temperatureMode == TemperatureMode.PERPETUAL_WINTER) {
+            currentSeason = Season.WINTER;
+        }
         weatherTicksRemaining = random.nextInt(MIN_WEATHER_DURATION, MAX_WEATHER_DURATION + 1);
         updateMultipliers(0L);
     }
@@ -33,11 +49,12 @@ public final class ClimateSystem {
     public void update(long tickCount, Random random) {
         year = 1 + (int) (tickCount / YEAR_TICKS);
         int yearTick = (int) (tickCount % YEAR_TICKS);
-        currentSeason = SEASONS[yearTick / TICKS_PER_SEASON];
+        currentSeason = temperatureMode == TemperatureMode.PERPETUAL_WINTER
+                ? Season.WINTER : SEASONS[yearTick / TICKS_PER_SEASON];
 
         weatherTicksRemaining--;
         if (weatherTicksRemaining <= 0) {
-            currentWeather = chooseWeather(currentSeason, random.nextDouble());
+            currentWeather = chooseWeather(currentSeason, random.nextDouble(), droughtMultiplier);
             weatherTicksRemaining = random.nextInt(MIN_WEATHER_DURATION, MAX_WEATHER_DURATION + 1);
         }
 
@@ -52,17 +69,24 @@ public final class ClimateSystem {
 
         int yearTick = (int) (tickCount % YEAR_TICKS);
         double phase = (2.0 * Math.PI * yearTick) / YEAR_TICKS;
-        temperature = Math.clamp(
-                Math.sin(phase - (Math.PI * 0.25)) + currentWeather.getTemperatureOffset(),
-                -1.0, 1.0
-        );
+        if (temperatureMode == TemperatureMode.SEASONAL) {
+            temperature = Math.clamp(
+                    Math.sin(phase - (Math.PI * 0.25)) + currentWeather.getTemperatureOffset(),
+                    -1.0, 1.0
+            );
+        } else {
+            temperature = -0.75;
+        }
         seasonProgress = (yearTick % TICKS_PER_SEASON) / (double) TICKS_PER_SEASON;
-        plantGrowthMultiplier = currentSeason.getPlantGrowthMultiplier()
+        double droughtIntensity = currentWeather == WeatherState.DROUGHT ? droughtMultiplier : 1.0;
+        double basePlantGrowth = currentSeason.getPlantGrowthMultiplier()
                 * currentWeather.getPlantGrowthMultiplier();
+        plantGrowthMultiplier = droughtIntensity == 1.0 ? basePlantGrowth
+                : droughtIntensity > 0.0 ? basePlantGrowth / droughtIntensity : basePlantGrowth;
         metabolicMultiplier = currentSeason.getMetabolicMultiplier()
                 * currentWeather.getMetabolicMultiplier();
-        thirstMultiplier = currentSeason.getThirstMultiplier()
-                * currentWeather.getThirstMultiplier();
+        double baseThirst = currentSeason.getThirstMultiplier() * currentWeather.getThirstMultiplier();
+        thirstMultiplier = droughtIntensity == 1.0 ? baseThirst : baseThirst * droughtIntensity;
         visionRangeMultiplier = currentWeather.getVisionRangeMultiplier();
     }
 
@@ -79,6 +103,44 @@ public final class ClimateSystem {
         };
     }
 
+    private static WeatherState chooseWeather(Season season, double roll, double droughtMultiplier) {
+        if (droughtMultiplier == 1.0) {
+            return chooseWeather(season, roll);
+        }
+        double clearProbability;
+        double rainProbability;
+        double droughtProbability;
+        switch (season) {
+            case SPRING -> {
+                clearProbability = 0.45;
+                rainProbability = 0.45;
+                droughtProbability = 0.10;
+            }
+            case SUMMER -> {
+                clearProbability = 0.45;
+                rainProbability = 0.15;
+                droughtProbability = 0.40;
+            }
+            case AUTUMN -> {
+                clearProbability = 0.50;
+                rainProbability = 0.40;
+                droughtProbability = 0.10;
+            }
+            case WINTER -> {
+                clearProbability = 0.65;
+                rainProbability = 0.30;
+                droughtProbability = 0.05;
+            }
+            default -> throw new IllegalStateException("Estação desconhecida: " + season);
+        }
+        double weightedDrought = droughtProbability * droughtMultiplier;
+        double totalWeight = clearProbability + rainProbability + weightedDrought;
+        double clearThreshold = clearProbability / totalWeight;
+        double rainThreshold = (clearProbability + rainProbability) / totalWeight;
+        return roll < clearThreshold ? WeatherState.CLEAR
+                : roll < rainThreshold ? WeatherState.RAIN : WeatherState.DROUGHT;
+    }
+
     public int getYear() { return year; }
     public Season getCurrentSeason() { return currentSeason; }
     public WeatherState getCurrentWeather() { return currentWeather; }
@@ -92,4 +154,6 @@ public final class ClimateSystem {
     public boolean isNight() { return night; }
     public double getDayNightVisionMultiplier() { return dayNightVisionMultiplier; }
     public double getSeasonProgress() { return seasonProgress; }
+    public double getDroughtMultiplier() { return droughtMultiplier; }
+    public TemperatureMode getTemperatureMode() { return temperatureMode; }
 }

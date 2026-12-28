@@ -23,13 +23,19 @@ public class Herbivore extends Creature {
 
     @Override
     public Creature reproduce(double reproductionThreshold, long childId, Random random) {
+        return reproduce(reproductionThreshold, childId, random, 1.0);
+    }
+
+    @Override
+    public Creature reproduce(double reproductionThreshold, long childId,
+                              Random random, double mutationMultiplier) {
         if (isAdult() && getEnergy() >= reproductionThreshold) {
             double splitEnergy = (getEnergy() * 0.5) - 15.0;
             if (splitEnergy <= 0.0) {
                 return null;
             }
             setEnergy(splitEnergy);
-            Genome childGenome = getGenome().mutate(random);
+            Genome childGenome = getGenome().mutate(random, mutationMultiplier);
             return new Herbivore(childId, getX(), getY(), random.nextDouble(Math.PI * 2), splitEnergy, childGenome);
         }
         return null;
