@@ -585,6 +585,9 @@ public final class BalanceTelemetry {
         appendFormat(report, "preset=%s terrainLayout=%s mutationMultiplier=%.3f droughtMultiplier=%.3f temperatureMode=%s%n",
                 world.getPresetName(), world.getTerrainLayout(), world.getMutationMultiplier(),
                 world.getDroughtMultiplier(), world.getTemperatureMode());
+        WeatherState weatherOverride = world.getClimate().getWeatherOverride();
+        appendFormat(report, "weatherOverride=%s%n",
+                weatherOverride == null ? "AUTO" : weatherOverride.name());
         appendFormat(report, "camouflage=%s%n", world.isCamouflageEnabled());
         appendFormat(report, "world=%.1fx%.1f plantsPerTick=%d maxPlants=%d slowdownThreshold=%.3f reproductionThreshold=%.3f predatorAbsorptionRate=%.3f%n",
                 world.getWidth(), world.getHeight(), world.getPlantsPerTick(), world.getMaxPlants(),

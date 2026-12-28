@@ -41,10 +41,11 @@ public class World {
     private long tickCount;
     private long nextEntityId;
 
-    private final int plantsPerTick;
+    private int plantsPerTick;
     private final int maxPlants;
     private final double slowdownThreshold;
-    private final double reproductionThreshold;
+    private double reproductionThreshold;
+    private double mutationMultiplier;
     private final double predatorAbsorptionRate;
     private final Random random;
     private final SpatialGrid grid;
@@ -117,6 +118,7 @@ public class World {
         this.maxPlants = maxPlants;
         this.slowdownThreshold = slowdownThreshold;
         this.reproductionThreshold = reproductionThreshold;
+        this.mutationMultiplier = config.getMutationMultiplier();
         this.predatorAbsorptionRate = predatorAbsorptionRate;
         this.camouflageEnabled = config.isCamouflageEnabled();
         this.random = new Random(seed);
@@ -573,7 +575,7 @@ public class World {
 
             double parentEnergyBefore = creature.getEnergy();
             Creature child = creature.reproduce(reproductionThreshold, nextEntityId, random,
-                    config.getMutationMultiplier());
+                    mutationMultiplier);
             if (child != null) {
                 child.setLineage(creature.getGeneration() + 1, creature.getId());
                 balanceTelemetry.recordBirth(creature, child, parentEnergyBefore, tickCount);
@@ -791,6 +793,28 @@ public class World {
     public long getTickCount() { return tickCount; }
     public boolean isCamouflageEnabled() { return camouflageEnabled; }
     public void setCamouflageEnabled(boolean enabled) { camouflageEnabled = enabled; }
+    public void setPlantsPerTick(int plantsPerTick) {
+        if (plantsPerTick < 0) {
+            throw new IllegalArgumentException("plantsPerTick não pode ser negativo");
+        }
+        this.plantsPerTick = plantsPerTick;
+    }
+    public void setReproductionThreshold(double reproductionThreshold) {
+        if (!(reproductionThreshold > 0.0) || !Double.isFinite(reproductionThreshold)) {
+            throw new IllegalArgumentException("reproductionThreshold tem de ser finito e positivo");
+        }
+        this.reproductionThreshold = reproductionThreshold;
+    }
+    public void setMutationMultiplier(double mutationMultiplier) {
+        if (mutationMultiplier < 0.0 || mutationMultiplier > 2.5
+                || !Double.isFinite(mutationMultiplier)) {
+            throw new IllegalArgumentException("mutationMultiplier tem de estar entre 0.0 e 2.5");
+        }
+        this.mutationMultiplier = mutationMultiplier;
+    }
+    public void setWeatherOverride(WeatherState weatherOverride) {
+        climate.setWeatherOverride(weatherOverride);
+    }
     public List<Plant> getPlants() { return plants; }
     public List<Creature> getCreatures() { return creatures; }
     public List<Bush> getBushes() { return bushes; }
@@ -800,7 +824,7 @@ public class World {
     public long getSeed() { return seed; }
     public SimulationConfig getSimulationConfig() { return config; }
     public String getPresetName() { return config.getPresetName(); }
-    public double getMutationMultiplier() { return config.getMutationMultiplier(); }
+    public double getMutationMultiplier() { return mutationMultiplier; }
     public double getDroughtMultiplier() { return config.getDroughtMultiplier(); }
     public TemperatureMode getTemperatureMode() { return config.getTemperatureMode(); }
     public TerrainLayout getTerrainLayout() { return config.getTerrainLayout(); }

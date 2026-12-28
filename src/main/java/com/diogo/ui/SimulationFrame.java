@@ -92,6 +92,13 @@ public class SimulationFrame extends JFrame {
     private boolean lastClimateNight;
     private Creature lastInspectorCreature;
     private long lastInspectorTick = Long.MIN_VALUE;
+    private boolean presentationMode;
+    private int lastPresentationPlants = Integer.MIN_VALUE;
+    private int lastPresentationHerbivores = Integer.MIN_VALUE;
+    private int lastPresentationCarnivores = Integer.MIN_VALUE;
+    private int lastPresentationYear = Integer.MIN_VALUE;
+    private int lastPresentationSeason = -1;
+    private boolean lastPresentationNight;
 
     // Labels de telemetria
     private JLabel headerTickLabel;
@@ -110,11 +117,25 @@ public class SimulationFrame extends JFrame {
     private NeuralNetworkPanel neuralNetworkPanel;
     private NeuralNetworkPanel expandedNeuralNetworkPanel;
     private JDialog neuralNetworkDialog;
+    private JPanel sidebar;
+    private JPanel topBarCards;
+    private CardLayout topBarLayout;
+    private JLabel presentationClimateLabel;
+    private JLabel presentationPopulationLabel;
     private JLabel chartSectionTitle;
     private JTextField seedField;
     private JComboBox<ScenarioPreset> scenarioSelector;
+    private JComboBox<String> weatherOverrideSelector;
     private JCheckBox camouflageCheck;
+    private JCheckBox gridCheck;
+    private JSlider plantsPerTickSlider;
+    private JSlider reproductionThresholdSlider;
+    private JSlider mutationMultiplierSlider;
+    private JLabel plantsPerTickValueLabel;
+    private JLabel reproductionThresholdValueLabel;
+    private JLabel mutationMultiplierValueLabel;
     private JButton playPauseButton;
+    private JButton presentationPlayPauseButton;
     private JButton copyDataButton;
     private Timer copyResetTimer;
     private Timer simulationTimer;
@@ -141,9 +162,14 @@ public class SimulationFrame extends JFrame {
         getContentPane().setBackground(BG_MAIN);
         setLayout(new BorderLayout());
 
-        add(buildTopBar(), BorderLayout.NORTH);
+        topBarLayout = new CardLayout();
+        topBarCards = new JPanel(topBarLayout);
+        topBarCards.add(buildTopBar(), "LAB");
+        topBarCards.add(buildPresentationTopBar(), "PRESENT");
+        add(topBarCards, BorderLayout.NORTH);
         add(canvas, BorderLayout.CENTER);
-        add(buildSidebar(), BorderLayout.EAST);
+        sidebar = buildSidebar();
+        add(sidebar, BorderLayout.EAST);
 
         canvas.setOnSelectionChanged(this::updateInspector);
         refreshTelemetry();
@@ -199,10 +225,66 @@ public class SimulationFrame extends JFrame {
         metrics.add(headerTpsLabel);
         metrics.add(headerClimateLabel);
         metrics.add(headerFpsLabel);
+        JButton presentButton = createActionButton("PRESENT");
+        presentButton.setFont(new Font(Font.MONOSPACED, Font.BOLD, 10));
+        presentButton.setToolTipText("Hide lab controls for a clean view of the ecosystem.");
+        presentButton.addActionListener(e -> setPresentationMode(true));
+        metrics.add(presentButton);
 
         bar.add(title, BorderLayout.WEST);
         bar.add(metrics, BorderLayout.EAST);
         return bar;
+    }
+
+    private JPanel buildPresentationTopBar() {
+        JPanel bar = new JPanel(new BorderLayout(12, 0));
+        bar.setBackground(BG_PANEL);
+        bar.setBorder(BorderFactory.createCompoundBorder(
+                new MatteBorder(0, 0, 1, 0, BORDER_COLOR),
+                new EmptyBorder(9, 16, 9, 16)
+        ));
+        JLabel title = new JLabel("ALIFE");
+        title.setForeground(TEXT_PRIMARY);
+        title.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        presentationClimateLabel = createMonoLabel("SPRING // DAY", ACCENT_GREEN, 12);
+        presentationPopulationLabel = createMonoLabel("PLANTS 0  H 0  C 0", TEXT_PRIMARY, 12);
+        JPanel status = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 0));
+        status.setOpaque(false);
+        status.add(presentationClimateLabel);
+        status.add(presentationPopulationLabel);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        actions.setOpaque(false);
+        presentationPlayPauseButton = createActionButton("PAUSE");
+        presentationPlayPauseButton.setFont(new Font(Font.MONOSPACED, Font.BOLD, 10));
+        presentationPlayPauseButton.setToolTipText("Pause or resume the ecosystem.");
+        presentationPlayPauseButton.addActionListener(e -> togglePause());
+        JButton labButton = createActionButton("LAB");
+        labButton.setFont(new Font(Font.MONOSPACED, Font.BOLD, 10));
+        labButton.setToolTipText("Return to the full set of observation and tuning controls.");
+        labButton.addActionListener(e -> setPresentationMode(false));
+        actions.add(presentationPlayPauseButton);
+        actions.add(labButton);
+
+        bar.add(title, BorderLayout.WEST);
+        bar.add(status, BorderLayout.CENTER);
+        bar.add(actions, BorderLayout.EAST);
+        return bar;
+    }
+
+    private void setPresentationMode(boolean enabled) {
+        if (presentationMode == enabled) return;
+        presentationMode = enabled;
+        topBarLayout.show(topBarCards, enabled ? "PRESENT" : "LAB");
+        sidebar.setVisible(!enabled);
+        if (enabled) {
+            canvas.setShowGrid(false);
+        } else if (gridCheck != null) {
+            canvas.setShowGrid(gridCheck.isSelected());
+        }
+        topBarCards.revalidate();
+        getContentPane().revalidate();
+        getContentPane().repaint();
     }
 
     private JPanel buildSidebar() {
@@ -248,6 +330,7 @@ public class SimulationFrame extends JFrame {
         seedField.setForeground(TEXT_PRIMARY);
         seedField.setBackground(BG_MAIN);
         seedField.setCaretColor(TEXT_PRIMARY);
+        seedField.setToolTipText("Reuse a seed to recreate the same landscape and starting population.");
         seedField.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(BORDER_COLOR), new EmptyBorder(3, 5, 3, 5)));
         seedRow.add(seedField);
@@ -255,6 +338,7 @@ public class SimulationFrame extends JFrame {
         randomSeedButton.setFont(new Font(Font.MONOSPACED, Font.BOLD, 9));
         randomSeedButton.setMargin(new Insets(1, 4, 1, 4));
         randomSeedButton.setPreferredSize(new Dimension(44, 24));
+        randomSeedButton.setToolTipText("Choose a fresh seed for a different landscape.");
         randomSeedButton.addActionListener(e ->
                 seedField.setText(Long.toString(ThreadLocalRandom.current().nextLong())));
         seedRow.add(randomSeedButton);
@@ -307,6 +391,7 @@ public class SimulationFrame extends JFrame {
         copyDataButton.setPreferredSize(new Dimension(112, 24));
         copyDataButton.setMaximumSize(new Dimension(112, 24));
         copyDataButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        copyDataButton.setToolTipText("Copy population, climate, and ecological measurements.");
         copyDataButton.addActionListener(e -> copyReportToClipboard());
         sidebar.add(Box.createVerticalStrut(5));
         sidebar.add(copyDataButton);
@@ -321,6 +406,7 @@ public class SimulationFrame extends JFrame {
         speedSlider.setFocusable(false);
         speedSlider.setAlignmentX(Component.LEFT_ALIGNMENT);
         speedSlider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        speedSlider.setToolTipText("Change how many simulation steps run between screen updates.");
         speedSlider.addChangeListener(e -> {
             ticksPerFrame = speedSlider.getValue();
             speedLabel.setText("SPEED: " + ticksPerFrame + " TICKS / FRAME");
@@ -364,40 +450,8 @@ public class SimulationFrame extends JFrame {
         sidebar.add(chartPanel);
         sidebar.add(createDivider());
 
-        // 4. Sobreposições Visuais
-        sidebar.add(createSectionTitle("VIEWPORT OVERLAYS"));
-        sidebar.add(Box.createVerticalStrut(8));
-
-        JCheckBox gridCheck = createCheckBox(
-                String.format("Spatial Hash Grid (%dx%d)", world.getGridCols(), world.getGridRows()), true);
-        gridCheck.addActionListener(e -> canvas.setShowGrid(gridCheck.isSelected()));
-
-        JCheckBox terrainCheck = createCheckBox("Terrain Biomes", true);
-        terrainCheck.addActionListener(e -> canvas.setShowTerrain(terrainCheck.isSelected()));
-
-        camouflageCheck = createCheckBox("Biome Camouflage", world.isCamouflageEnabled());
-        camouflageCheck.addActionListener(e -> world.setCamouflageEnabled(camouflageCheck.isSelected()));
-
-        JCheckBox bushesCheck = createCheckBox("Stealth Bushes", true);
-        bushesCheck.addActionListener(e -> canvas.setShowBushes(bushesCheck.isSelected()));
-
-        JCheckBox climateCheck = createCheckBox("Climate Overlay", true);
-        climateCheck.addActionListener(e -> canvas.setShowClimateOverlay(climateCheck.isSelected()));
-
-        JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
-        conesCheck.addActionListener(e -> canvas.setShowAllVisionCones(conesCheck.isSelected()));
-
-        sidebar.add(gridCheck);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(terrainCheck);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(camouflageCheck);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(bushesCheck);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(climateCheck);
-        sidebar.add(Box.createVerticalStrut(4));
-        sidebar.add(conesCheck);
+        // 4. View overlays and live parameters
+        sidebar.add(buildViewTuningTabs());
         sidebar.add(createDivider());
 
         // 5. Inspetor de Agente Individual
@@ -410,9 +464,11 @@ public class SimulationFrame extends JFrame {
         inspectorLabel.setOpaque(true);
         inspectorLabel.setBackground(BG_PANEL);
         inspectorLabel.setBorder(new EmptyBorder(7, 7, 7, 7));
+        inspectorLabel.setToolTipText("A selected creature's condition, habitat, and inherited traits.");
 
         JScrollPane statsScroll = new JScrollPane(inspectorLabel,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        statsScroll.setToolTipText("The selected creature's condition, habitat, and inherited traits.");
         statsScroll.setBorder(BorderFactory.createLineBorder(BORDER_COLOR));
         statsScroll.setOpaque(true);
         statsScroll.setBackground(BG_PANEL);
@@ -451,6 +507,7 @@ public class SimulationFrame extends JFrame {
 
         neuralNetworkPanel = new NeuralNetworkPanel();
         neuralNetworkPanel.setOpenLargeAction(this::openLargeNeuralNetwork);
+        neuralNetworkPanel.setToolTipText("See how the selected creature combines senses to choose actions.");
         JButton openLargeBrainButton = createActionButton("OPEN LARGE VIEW");
         openLargeBrainButton.setUI(new BasicButtonUI());
         openLargeBrainButton.setOpaque(true);
@@ -473,6 +530,8 @@ public class SimulationFrame extends JFrame {
 
         JToggleButton statsToggle = createInspectorToggle("STATS", true);
         JToggleButton brainToggle = createInspectorToggle("BRAIN", false);
+        statsToggle.setToolTipText("Read the selected creature's condition and traits.");
+        brainToggle.setToolTipText("See how the selected creature senses and responds.");
         ButtonGroup inspectorGroup = new ButtonGroup();
         inspectorGroup.add(statsToggle);
         inspectorGroup.add(brainToggle);
@@ -504,6 +563,225 @@ public class SimulationFrame extends JFrame {
 
         sidebar.add(Box.createVerticalGlue());
         return sidebar;
+    }
+
+    private JPanel buildViewTuningTabs() {
+        JPanel viewCard = new JPanel();
+        viewCard.setLayout(new BoxLayout(viewCard, BoxLayout.Y_AXIS));
+        viewCard.setOpaque(true);
+        viewCard.setBackground(BG_PANEL);
+        viewCard.add(createSectionTitle("VIEWPORT OVERLAYS"));
+        viewCard.add(Box.createVerticalStrut(5));
+
+        gridCheck = createCheckBox(
+                String.format("Spatial Hash Grid (%dx%d)", world.getGridCols(), world.getGridRows()), true);
+        gridCheck.setToolTipText("Show the map's 8×8 neighborhoods used to organize nearby life.");
+        gridCheck.addActionListener(e -> {
+            if (!presentationMode) canvas.setShowGrid(gridCheck.isSelected());
+        });
+
+        JCheckBox terrainCheck = createCheckBox("Terrain Biomes", true);
+        terrainCheck.setToolTipText("Show habitats that shape food, water, and visibility.");
+        terrainCheck.addActionListener(e -> canvas.setShowTerrain(terrainCheck.isSelected()));
+
+        camouflageCheck = createCheckBox("Biome Camouflage", world.isCamouflageEnabled());
+        camouflageCheck.setToolTipText("Let coat colors make creatures harder to notice in matching habitats.");
+        camouflageCheck.addActionListener(e -> world.setCamouflageEnabled(camouflageCheck.isSelected()));
+
+        JCheckBox bushesCheck = createCheckBox("Stealth Bushes", true);
+        bushesCheck.setToolTipText("Show refuges that can hide creatures from direct view.");
+        bushesCheck.addActionListener(e -> canvas.setShowBushes(bushesCheck.isSelected()));
+
+        JCheckBox climateCheck = createCheckBox("Climate Overlay", true);
+        climateCheck.setToolTipText("Show daylight and weather across the landscape.");
+        climateCheck.addActionListener(e -> canvas.setShowClimateOverlay(climateCheck.isSelected()));
+
+        JCheckBox conesCheck = createCheckBox("All Vision Cones", false);
+        conesCheck.setToolTipText("Show the directions and reach of every creature's vision.");
+        conesCheck.addActionListener(e -> canvas.setShowAllVisionCones(conesCheck.isSelected()));
+
+        addViewCheck(viewCard, gridCheck);
+        addViewCheck(viewCard, terrainCheck);
+        addViewCheck(viewCard, camouflageCheck);
+        addViewCheck(viewCard, bushesCheck);
+        addViewCheck(viewCard, climateCheck);
+        addViewCheck(viewCard, conesCheck);
+
+        JPanel tuningCard = new JPanel();
+        tuningCard.setLayout(new BoxLayout(tuningCard, BoxLayout.Y_AXIS));
+        tuningCard.setOpaque(true);
+        tuningCard.setBackground(BG_PANEL);
+        tuningCard.add(createSectionTitle("LIVE PARAMETERS"));
+        tuningCard.add(Box.createVerticalStrut(4));
+
+        plantsPerTickSlider = createCompactSlider(0, 30, world.getPlantsPerTick());
+        plantsPerTickValueLabel = createMonoLabel(
+                Integer.toString(world.getPlantsPerTick()), TEXT_PRIMARY, 10);
+        plantsPerTickSlider.setToolTipText("More new plants each turn means more food throughout the map.");
+        plantsPerTickSlider.addChangeListener(e -> {
+            int value = plantsPerTickSlider.getValue();
+            world.setPlantsPerTick(value);
+            plantsPerTickValueLabel.setText(Integer.toString(value));
+        });
+        tuningCard.add(createSliderRow("Plants / tick", plantsPerTickSlider,
+                plantsPerTickValueLabel, "More new plants each turn means more food throughout the map."));
+
+        reproductionThresholdSlider = createCompactSlider(
+                50, 400, (int) Math.round(world.getReproductionThreshold()));
+        reproductionThresholdValueLabel = createMonoLabel(
+                Integer.toString((int) Math.round(world.getReproductionThreshold())), TEXT_PRIMARY, 10);
+        reproductionThresholdSlider.addChangeListener(e -> {
+            int value = reproductionThresholdSlider.getValue();
+            world.setReproductionThreshold(value);
+            reproductionThresholdValueLabel.setText(Integer.toString(value));
+        });
+        tuningCard.add(createSliderRow("Reproduction energy", reproductionThresholdSlider,
+                reproductionThresholdValueLabel,
+                "Sets the energy level a creature needs before it can reproduce."));
+
+        mutationMultiplierSlider = createCompactSlider(
+                0, 250, (int) Math.round(world.getMutationMultiplier() * 100.0));
+        mutationMultiplierValueLabel = createMonoLabel(
+                String.format("%.2fx", world.getMutationMultiplier()), TEXT_PRIMARY, 10);
+        mutationMultiplierSlider.addChangeListener(e -> {
+            double value = mutationMultiplierSlider.getValue() / 100.0;
+            world.setMutationMultiplier(value);
+            mutationMultiplierValueLabel.setText(String.format("%.2fx", value));
+        });
+        tuningCard.add(createSliderRow("Mutation scale", mutationMultiplierSlider,
+                mutationMultiplierValueLabel,
+                "Increase inherited variation; zero keeps each parent's traits unchanged."));
+
+        JPanel weatherRow = new JPanel(new BorderLayout(6, 0));
+        weatherRow.setOpaque(false);
+        weatherRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        JLabel weatherLabel = createMonoLabel("Weather override", TEXT_MUTED, 9);
+        weatherOverrideSelector = new JComboBox<>(new String[]{"AUTO", "CLEAR", "RAIN", "DROUGHT"});
+        weatherOverrideSelector.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
+        weatherOverrideSelector.setBackground(BG_MAIN);
+        weatherOverrideSelector.setForeground(TEXT_PRIMARY);
+        weatherOverrideSelector.setFocusable(false);
+        weatherOverrideSelector.setToolTipText(
+                "Choose a steady weather condition, or let the seasons choose it naturally.");
+        weatherOverrideSelector.addActionListener(e -> applyWeatherOverride());
+        weatherRow.add(weatherLabel, BorderLayout.WEST);
+        weatherRow.add(weatherOverrideSelector, BorderLayout.CENTER);
+        tuningCard.add(weatherRow);
+
+        CardLayout cardLayout = new CardLayout();
+        JPanel cards = new JPanel(cardLayout);
+        cards.setOpaque(true);
+        cards.setBackground(BG_PANEL);
+        cards.add(viewCard, "VIEW");
+        cards.add(tuningCard, "TUNING");
+
+        JToggleButton viewButton = createInspectorToggle("VIEW", true);
+        JToggleButton tuningButton = createInspectorToggle("TUNING", false);
+        viewButton.setToolTipText("Choose which map details are visible.");
+        tuningButton.setToolTipText("Adjust plant supply, reproduction, mutation, and weather while the world runs.");
+        ButtonGroup group = new ButtonGroup();
+        group.add(viewButton);
+        group.add(tuningButton);
+        viewButton.addActionListener(e -> {
+            cardLayout.show(cards, "VIEW");
+            styleInspectorToggle(viewButton, true);
+            styleInspectorToggle(tuningButton, false);
+        });
+        tuningButton.addActionListener(e -> {
+            cardLayout.show(cards, "TUNING");
+            styleInspectorToggle(viewButton, false);
+            styleInspectorToggle(tuningButton, true);
+        });
+        JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));
+        buttons.setOpaque(true);
+        buttons.setBackground(BG_PANEL);
+        buttons.add(viewButton);
+        buttons.add(tuningButton);
+
+        JPanel tabs = new JPanel(new BorderLayout(0, 4));
+        tabs.setOpaque(true);
+        tabs.setBackground(BG_PANEL);
+        tabs.add(buttons, BorderLayout.NORTH);
+        tabs.add(cards, BorderLayout.CENTER);
+        tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tabs.setPreferredSize(new Dimension(308, 194));
+        tabs.setMaximumSize(new Dimension(Integer.MAX_VALUE, 194));
+        return tabs;
+    }
+
+    private void addViewCheck(JPanel panel, JCheckBox checkBox) {
+        checkBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(checkBox);
+        panel.add(Box.createVerticalStrut(2));
+    }
+
+    private JSlider createCompactSlider(int minimum, int maximum, int value) {
+        JSlider slider = new JSlider(minimum, maximum, value);
+        slider.setBackground(BG_PANEL);
+        slider.setFocusable(false);
+        slider.setPreferredSize(new Dimension(245, 19));
+        slider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 19));
+        return slider;
+    }
+
+    private JPanel createSliderRow(String title, JSlider slider, JLabel valueLabel, String tooltip) {
+        JPanel row = new JPanel(new BorderLayout(4, 0));
+        row.setOpaque(false);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 39));
+        JLabel titleLabel = createMonoLabel(title, TEXT_MUTED, 9);
+        titleLabel.setToolTipText(tooltip);
+        valueLabel.setToolTipText(tooltip);
+        row.add(titleLabel, BorderLayout.WEST);
+        row.add(valueLabel, BorderLayout.EAST);
+        row.add(slider, BorderLayout.SOUTH);
+        row.setToolTipText(tooltip);
+        return row;
+    }
+
+    private void applyWeatherOverride() {
+        if (weatherOverrideSelector == null) return;
+        String selected = (String) weatherOverrideSelector.getSelectedItem();
+        world.setWeatherOverride("AUTO".equals(selected) ? null : WeatherState.valueOf(selected));
+        refreshTelemetry(true);
+        canvas.repaint();
+    }
+
+    private void updateTuningControls() {
+        plantsPerTickSlider.setValue(world.getPlantsPerTick());
+        reproductionThresholdSlider.setValue((int) Math.round(world.getReproductionThreshold()));
+        mutationMultiplierSlider.setValue((int) Math.round(world.getMutationMultiplier() * 100.0));
+        plantsPerTickValueLabel.setText(Integer.toString(world.getPlantsPerTick()));
+        reproductionThresholdValueLabel.setText(
+                Integer.toString((int) Math.round(world.getReproductionThreshold())));
+        mutationMultiplierValueLabel.setText(String.format("%.2fx", world.getMutationMultiplier()));
+        weatherOverrideSelector.setSelectedItem("AUTO");
+    }
+
+    private void updatePresentationStatus(int plants, int herbivores, int carnivores,
+                                          com.diogo.world.ClimateSystem climate,
+                                          int year, int season, boolean night) {
+        if (plants != lastPresentationPlants || herbivores != lastPresentationHerbivores
+                || carnivores != lastPresentationCarnivores) {
+            presentationPopulationLabel.setText(String.format(
+                    "PLANTS %d  H %d  C %d", plants, herbivores, carnivores));
+            lastPresentationPlants = plants;
+            lastPresentationHerbivores = herbivores;
+            lastPresentationCarnivores = carnivores;
+        }
+        if (year != lastPresentationYear || season != lastPresentationSeason
+                || night != lastPresentationNight) {
+            presentationClimateLabel.setText(String.format("Y%d %s // %s",
+                    year, climate.getCurrentSeason(), night ? "NIGHT" : "DAY"));
+            presentationClimateLabel.setForeground(switch (climate.getCurrentSeason()) {
+                case SPRING -> ACCENT_GREEN;
+                case SUMMER -> CLIMATE_SUMMER;
+                case AUTUMN -> CLIMATE_AUTUMN;
+                case WINTER -> CLIMATE_WINTER;
+            });
+            lastPresentationYear = year;
+            lastPresentationSeason = season;
+            lastPresentationNight = night;
+        }
     }
 
     private void startLoop() {
@@ -548,6 +826,7 @@ public class SimulationFrame extends JFrame {
     private void togglePause() {
         paused = !paused;
         playPauseButton.setText(paused ? "PLAY" : "PAUSE");
+        presentationPlayPauseButton.setText(paused ? "PLAY" : "PAUSE");
         if (paused) {
             simulationTimer.stop();
         } else {
@@ -590,6 +869,7 @@ public class SimulationFrame extends JFrame {
         this.history.clear();
         recordSample();
         canvas.setWorld(world);
+        updateTuningControls();
         simMs = 0.0;
         refreshTelemetry(true);
         canvas.repaint();
@@ -702,6 +982,7 @@ public class SimulationFrame extends JFrame {
         int season = climate.getCurrentSeason().ordinal();
         int weather = climate.getCurrentWeather().ordinal();
         boolean night = climate.isNight();
+        updatePresentationStatus(nPlants, nHerb, nCarn, climate, year, season, night);
         if (year != lastClimateYear || season != lastClimateSeason
                 || weather != lastClimateWeather || night != lastClimateNight) {
             headerClimateLabel.setText(String.format("Y%d %s %s // %s",

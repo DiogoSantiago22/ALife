@@ -13,6 +13,8 @@ public final class ClimateSystem {
 
     private final double droughtMultiplier;
     private final TemperatureMode temperatureMode;
+    private WeatherState weatherOverride;
+    private long lastTickCount;
     private int year = 1;
     private Season currentSeason = Season.SPRING;
     private WeatherState currentWeather = WeatherState.CLEAR;
@@ -47,18 +49,34 @@ public final class ClimateSystem {
     }
 
     public void update(long tickCount, Random random) {
+        lastTickCount = tickCount;
         year = 1 + (int) (tickCount / YEAR_TICKS);
         int yearTick = (int) (tickCount % YEAR_TICKS);
         currentSeason = temperatureMode == TemperatureMode.PERPETUAL_WINTER
                 ? Season.WINTER : SEASONS[yearTick / TICKS_PER_SEASON];
 
-        weatherTicksRemaining--;
-        if (weatherTicksRemaining <= 0) {
-            currentWeather = chooseWeather(currentSeason, random.nextDouble(), droughtMultiplier);
-            weatherTicksRemaining = random.nextInt(MIN_WEATHER_DURATION, MAX_WEATHER_DURATION + 1);
+        if (weatherOverride == null) {
+            weatherTicksRemaining--;
+            if (weatherTicksRemaining <= 0) {
+                currentWeather = chooseWeather(currentSeason, random.nextDouble(), droughtMultiplier);
+                weatherTicksRemaining = random.nextInt(MIN_WEATHER_DURATION, MAX_WEATHER_DURATION + 1);
+            }
+        } else {
+            currentWeather = weatherOverride;
         }
 
         updateMultipliers(tickCount);
+    }
+
+    public void setWeatherOverride(WeatherState weatherOverride) {
+        if (this.weatherOverride == weatherOverride) return;
+        this.weatherOverride = weatherOverride;
+        if (weatherOverride != null) {
+            currentWeather = weatherOverride;
+            updateMultipliers(lastTickCount);
+        } else {
+            weatherTicksRemaining = 0;
+        }
     }
 
     private void updateMultipliers(long tickCount) {
@@ -156,4 +174,5 @@ public final class ClimateSystem {
     public double getSeasonProgress() { return seasonProgress; }
     public double getDroughtMultiplier() { return droughtMultiplier; }
     public TemperatureMode getTemperatureMode() { return temperatureMode; }
+    public WeatherState getWeatherOverride() { return weatherOverride; }
 }
