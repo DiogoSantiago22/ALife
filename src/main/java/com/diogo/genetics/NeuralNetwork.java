@@ -11,6 +11,7 @@ public class NeuralNetwork {
     private final double[] weightsHO;
 
     // Buffers reutilizáveis por criatura (Zero-Allocation durante o tick)
+    private final double[] inputs;
     private final double[] hidden;
     private final double[] outputs;
 
@@ -21,6 +22,7 @@ public class NeuralNetwork {
 
         this.weightsIH = new double[inputSize * hiddenSize];
         this.weightsHO = new double[(hiddenSize + 1) * outputSize];
+        this.inputs = new double[inputSize];
         this.hidden = new double[hiddenSize];
         this.outputs = new double[outputSize];
 
@@ -48,6 +50,7 @@ public class NeuralNetwork {
         this.outputSize = outputSize;
         this.weightsIH = weightsIH;
         this.weightsHO = weightsHO;
+        this.inputs = new double[inputSize];
         this.hidden = new double[hiddenSize];
         this.outputs = new double[outputSize];
     }
@@ -58,6 +61,7 @@ public class NeuralNetwork {
                     "Desalinhamento na rede neuronal: esperava " + inputSize + " inputs, recebeu " + inputs.length);
         }
 
+        System.arraycopy(inputs, 0, this.inputs, 0, inputSize);
         for (int h = 0; h < hiddenSize; h++) {
             double sum = 0.0;
             int offset = h * inputSize;
@@ -107,6 +111,15 @@ public class NeuralNetwork {
     public int getInputSize() { return inputSize; }
     public int getHiddenSize() { return hiddenSize; }
     public int getOutputSize() { return outputSize; }
+    public double getInputActivation(int inputIndex) { return inputs[inputIndex]; }
+    public double getHiddenActivation(int hiddenIndex) { return hidden[hiddenIndex]; }
+    public double getOutputActivation(int outputIndex) { return outputs[outputIndex]; }
+    public double getWeightIH(int hiddenIndex, int inputIndex) {
+        return weightsIH[hiddenIndex * inputSize + inputIndex];
+    }
+    public double getWeightHO(int outputIndex, int hiddenIndex) {
+        return weightsHO[outputIndex * (hiddenSize + 1) + hiddenIndex];
+    }
     public double[] getWeightsIH() { return weightsIH; }
     public double[] getWeightsHO() { return weightsHO; }
 }

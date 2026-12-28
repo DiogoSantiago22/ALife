@@ -11,10 +11,15 @@ import com.diogo.world.WeatherState;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.MatteBorder;
+import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.plaf.basic.BasicScrollBarUI;
+import javax.swing.plaf.basic.BasicToggleButtonUI;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.awt.datatransfer.StringSelection;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -99,6 +104,9 @@ public class SimulationFrame extends JFrame {
     private JLabel herbDeathsLabel;
     private JLabel carnDeathsLabel;
     private JLabel inspectorLabel;
+    private NeuralNetworkPanel neuralNetworkPanel;
+    private NeuralNetworkPanel expandedNeuralNetworkPanel;
+    private JDialog neuralNetworkDialog;
     private JLabel chartSectionTitle;
     private JTextField seedField;
     private JCheckBox camouflageCheck;
@@ -352,8 +360,100 @@ public class SimulationFrame extends JFrame {
         inspectorLabel = new JLabel("<html><span style='color:#8B949E'>Click any creature on the map<br>to inspect vision & metrics.</span></html>");
         inspectorLabel.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         inspectorLabel.setForeground(TEXT_PRIMARY);
-        inspectorLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        sidebar.add(inspectorLabel);
+        inspectorLabel.setOpaque(true);
+        inspectorLabel.setBackground(BG_PANEL);
+        inspectorLabel.setBorder(new EmptyBorder(7, 7, 7, 7));
+
+        JScrollPane statsScroll = new JScrollPane(inspectorLabel,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        statsScroll.setBorder(BorderFactory.createLineBorder(BORDER_COLOR));
+        statsScroll.setOpaque(true);
+        statsScroll.setBackground(BG_PANEL);
+        statsScroll.getViewport().setOpaque(true);
+        statsScroll.getViewport().setBackground(BG_PANEL);
+        JScrollBar statsBar = statsScroll.getVerticalScrollBar();
+        statsBar.setBackground(BG_PANEL);
+        statsBar.setForeground(TEXT_MUTED);
+        statsBar.setUI(new BasicScrollBarUI() {
+            @Override
+            protected void configureScrollBarColors() {
+                thumbColor = new Color(70, 79, 91);
+                trackColor = BG_MAIN;
+            }
+
+            @Override
+            protected JButton createDecreaseButton(int orientation) {
+                return createHiddenScrollButton();
+            }
+
+            @Override
+            protected JButton createIncreaseButton(int orientation) {
+                return createHiddenScrollButton();
+            }
+
+            private JButton createHiddenScrollButton() {
+                JButton button = new JButton();
+                button.setPreferredSize(new Dimension(0, 0));
+                button.setMinimumSize(new Dimension(0, 0));
+                button.setMaximumSize(new Dimension(0, 0));
+                button.setBackground(BG_MAIN);
+                button.setBorder(null);
+                return button;
+            }
+        });
+
+        neuralNetworkPanel = new NeuralNetworkPanel();
+        neuralNetworkPanel.setOpenLargeAction(this::openLargeNeuralNetwork);
+        JButton openLargeBrainButton = createActionButton("OPEN LARGE VIEW");
+        openLargeBrainButton.setUI(new BasicButtonUI());
+        openLargeBrainButton.setOpaque(true);
+        openLargeBrainButton.setBackground(CHART_BUTTON_ACTIVE);
+        openLargeBrainButton.setPreferredSize(new Dimension(0, 27));
+        openLargeBrainButton.addActionListener(e -> openLargeNeuralNetwork());
+
+        JPanel brainCard = new JPanel(new BorderLayout(0, 4));
+        brainCard.setOpaque(true);
+        brainCard.setBackground(BG_PANEL);
+        brainCard.add(openLargeBrainButton, BorderLayout.NORTH);
+        brainCard.add(neuralNetworkPanel, BorderLayout.CENTER);
+
+        CardLayout inspectorCardLayout = new CardLayout();
+        JPanel inspectorCards = new JPanel(inspectorCardLayout);
+        inspectorCards.setOpaque(true);
+        inspectorCards.setBackground(BG_PANEL);
+        inspectorCards.add(statsScroll, "STATS");
+        inspectorCards.add(brainCard, "BRAIN");
+
+        JToggleButton statsToggle = createInspectorToggle("STATS", true);
+        JToggleButton brainToggle = createInspectorToggle("BRAIN", false);
+        ButtonGroup inspectorGroup = new ButtonGroup();
+        inspectorGroup.add(statsToggle);
+        inspectorGroup.add(brainToggle);
+        statsToggle.addActionListener(e -> {
+            inspectorCardLayout.show(inspectorCards, "STATS");
+            styleInspectorToggle(statsToggle, true);
+            styleInspectorToggle(brainToggle, false);
+        });
+        brainToggle.addActionListener(e -> {
+            inspectorCardLayout.show(inspectorCards, "BRAIN");
+            styleInspectorToggle(statsToggle, false);
+            styleInspectorToggle(brainToggle, true);
+        });
+        JPanel inspectorToggleRow = new JPanel(new GridLayout(1, 2, 4, 0));
+        inspectorToggleRow.setOpaque(true);
+        inspectorToggleRow.setBackground(BG_PANEL);
+        inspectorToggleRow.add(statsToggle);
+        inspectorToggleRow.add(brainToggle);
+
+        JPanel inspectorContent = new JPanel(new BorderLayout(0, 5));
+        inspectorContent.setOpaque(true);
+        inspectorContent.setBackground(BG_PANEL);
+        inspectorContent.add(inspectorToggleRow, BorderLayout.NORTH);
+        inspectorContent.add(inspectorCards, BorderLayout.CENTER);
+        inspectorContent.setAlignmentX(Component.LEFT_ALIGNMENT);
+        inspectorContent.setPreferredSize(new Dimension(308, 250));
+        inspectorContent.setMaximumSize(new Dimension(Integer.MAX_VALUE, 250));
+        sidebar.add(inspectorContent);
 
         sidebar.add(Box.createVerticalGlue());
         return sidebar;
@@ -642,6 +742,10 @@ public class SimulationFrame extends JFrame {
     }
 
     private void updateInspector(Creature c) {
+        neuralNetworkPanel.setCreature(c);
+        if (expandedNeuralNetworkPanel != null) {
+            expandedNeuralNetworkPanel.setCreature(c);
+        }
         if (c == null) {
             if (lastInspectorCreature != null || lastInspectorTick == Long.MIN_VALUE) {
                 inspectorLabel.setText("<html><span style='color:#8B949E'>Click any creature on the map<br>to inspect vision & metrics.</span></html>");
@@ -687,6 +791,55 @@ public class SimulationFrame extends JFrame {
         ));
         lastInspectorCreature = c;
         lastInspectorTick = world.getTickCount();
+    }
+
+    private void openLargeNeuralNetwork() {
+        if (neuralNetworkDialog != null && neuralNetworkDialog.isDisplayable()) {
+            expandedNeuralNetworkPanel.setCreature(canvas.getSelectedCreature());
+            neuralNetworkDialog.setVisible(true);
+            neuralNetworkDialog.toFront();
+            return;
+        }
+
+        JDialog dialog = new JDialog(this, "Neural Network // Agent Inspector",
+                Dialog.ModalityType.MODELESS);
+        NeuralNetworkPanel panel = new NeuralNetworkPanel(true);
+        panel.setCreature(canvas.getSelectedCreature());
+        expandedNeuralNetworkPanel = panel;
+        neuralNetworkDialog = dialog;
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        dialog.setContentPane(panel);
+        dialog.getContentPane().setBackground(BG_MAIN);
+        dialog.setMinimumSize(new Dimension(760, 460));
+        dialog.setSize(900, 560);
+        dialog.setLocationRelativeTo(this);
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                if (neuralNetworkDialog == dialog) {
+                    neuralNetworkDialog = null;
+                    expandedNeuralNetworkPanel = null;
+                }
+            }
+        });
+        dialog.setVisible(true);
+    }
+
+    private JToggleButton createInspectorToggle(String text, boolean selected) {
+        JToggleButton button = new JToggleButton(text, selected);
+        button.setUI(new BasicToggleButtonUI());
+        button.setFont(new Font(Font.MONOSPACED, Font.BOLD, 10));
+        button.setFocusPainted(false);
+        button.setOpaque(true);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        styleInspectorToggle(button, selected);
+        return button;
+    }
+
+    private void styleInspectorToggle(JToggleButton button, boolean selected) {
+        button.setBackground(selected ? CHART_BUTTON_ACTIVE : BG_MAIN);
+        button.setForeground(selected ? TEXT_PRIMARY : TEXT_MUTED);
+        button.setBorder(BorderFactory.createLineBorder(selected ? ACCENT_BLUE : BORDER_COLOR));
     }
 
     private JLabel createSectionTitle(String text) {
