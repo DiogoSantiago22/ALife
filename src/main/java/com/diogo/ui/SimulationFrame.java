@@ -13,12 +13,16 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.border.MatteBorder;
 import java.awt.*;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.datatransfer.StringSelection;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 public class SimulationFrame extends JFrame {
+    private static final long TELEMETRY_INTERVAL_NANOS = 140_000_000L;
+    private static final double METRIC_EMA_ALPHA = 0.2;
     private static final Color BG_MAIN = new Color(18, 20, 23);
     private static final Color BG_PANEL = new Color(25, 28, 33);
     private static final Color BORDER_COLOR = new Color(42, 47, 56);
@@ -30,6 +34,13 @@ public class SimulationFrame extends JFrame {
     private static final Color CLIMATE_SUMMER = new Color(251, 191, 36);
     private static final Color CLIMATE_AUTUMN = new Color(217, 119, 6);
     private static final Color CLIMATE_WINTER = new Color(125, 211, 252);
+    private static final Color CHART_GUIDE = new Color(30, 35, 42);
+    private static final Color CHART_BUTTON_ACTIVE = new Color(45, 59, 73);
+    private static final Color CHART_BUTTON_IDLE = new Color(31, 35, 41);
+    private static final Font CHART_LABEL_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 9);
+    private static final BasicStroke[] CHART_STROKES = {
+            new BasicStroke(1.5f), new BasicStroke(1.5f), new BasicStroke(1.6f)
+    };
 
     private final Supplier<World> worldFactory;
     private World world;
@@ -41,7 +52,37 @@ public class SimulationFrame extends JFrame {
     private int ticksPerFrame = 2;
     private double measuredTps = 0.0;
     private double measuredFps = 60.0;
+    private double simMs;
+    private double telemetryMs;
     private long lastFrameNanos = System.nanoTime();
+    private long lastTelemetryNanos;
+    private long lastHeaderTick = Long.MIN_VALUE;
+    private long lastPlants = Long.MIN_VALUE;
+    private long lastHerbCount = Long.MIN_VALUE;
+    private long lastHerbSpeed = Long.MIN_VALUE;
+    private long lastHerbEnergy = Long.MIN_VALUE;
+    private long lastCarnCount = Long.MIN_VALUE;
+    private long lastCarnSpeed = Long.MIN_VALUE;
+    private long lastCarnEnergy = Long.MIN_VALUE;
+    private long lastTotalEnergy = Long.MIN_VALUE;
+    private long lastHerbGeneration = Long.MIN_VALUE;
+    private long lastCarnGeneration = Long.MIN_VALUE;
+    private long lastHerbPredation = Long.MIN_VALUE;
+    private long lastHerbStarvation = Long.MIN_VALUE;
+    private long lastHerbDehydration = Long.MIN_VALUE;
+    private long lastHerbOldAge = Long.MIN_VALUE;
+    private long lastCarnStarvation = Long.MIN_VALUE;
+    private long lastCarnDehydration = Long.MIN_VALUE;
+    private long lastCarnOldAge = Long.MIN_VALUE;
+    private int lastTpsDisplay = Integer.MIN_VALUE;
+    private int lastFpsDisplay = Integer.MIN_VALUE;
+    private int lastPaintDisplay = Integer.MIN_VALUE;
+    private int lastClimateYear = Integer.MIN_VALUE;
+    private int lastClimateSeason = -1;
+    private int lastClimateWeather = -1;
+    private boolean lastClimateNight;
+    private Creature lastInspectorCreature;
+    private long lastInspectorTick = Long.MIN_VALUE;
 
     // Labels de telemetria
     private JLabel headerTickLabel;
@@ -61,6 +102,7 @@ public class SimulationFrame extends JFrame {
     private JButton playPauseButton;
     private JButton copyDataButton;
     private Timer copyResetTimer;
+    private Timer simulationTimer;
 
     public SimulationFrame(Supplier<World> worldFactory) {
         this.worldFactory = worldFactory;
@@ -118,7 +160,24 @@ public class SimulationFrame extends JFrame {
         headerTickLabel = createMonoLabel("TICK: 0", TEXT_PRIMARY, 13);
         headerTpsLabel = createMonoLabel("SIM: 0 TPS", ACCENT_GREEN, 13);
         headerClimateLabel = createMonoLabel("Y1 SPRING // CLEAR", ACCENT_GREEN, 13);
-        headerFpsLabel = createMonoLabel("UI: 60 FPS", TEXT_MUTED, 13);
+        headerFpsLabel = createMonoLabel("UI: 60 FPS (P:0ms)", TEXT_MUTED, 13);
+        headerFpsLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                headerFpsLabel.setToolTipText(canvas.getPaintBreakdown(telemetryMs, simMs));
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                System.out.println(canvas.getPaintBreakdown(telemetryMs, simMs));
+            }
+        });
+        headerFpsLabel.addMouseMotionListener(new MouseAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                headerFpsLabel.setToolTipText(canvas.getPaintBreakdown(telemetryMs, simMs));
+            }
+        });
 
         metrics.add(headerTickLabel);
         metrics.add(headerTpsLabel);
@@ -270,7 +329,7 @@ public class SimulationFrame extends JFrame {
     }
 
     private void startLoop() {
-        Timer timer = new Timer(16, e -> {
+        simulationTimer = new Timer(16, e -> {
             long now = System.nanoTime();
             double frameSec = (now - lastFrameNanos) / 1_000_000_000.0;
             lastFrameNanos = now;
@@ -278,43 +337,48 @@ public class SimulationFrame extends JFrame {
                 measuredFps = measuredFps * 0.9 + (1.0 / frameSec) * 0.1;
             }
 
-            if (!paused && !world.getCreatures().isEmpty()) {
-                long simStart = System.nanoTime();
-                int executed = 0;
-
-                for (int i = 0; i < ticksPerFrame; i++) {
-                    if (world.getCreatures().isEmpty()) break;
-                    world.tick();
-                    executed++;
-
-                    if (world.getTickCount() % 10 == 0) {
-                        recordSample();
-                    }
-                    // Orçamento de 12ms por frame para manter a UI sempre fluida
-                    if (System.nanoTime() - simStart > 12_000_000L) {
-                        break;
-                    }
-                }
-
-                long simElapsed = System.nanoTime() - simStart;
-                if (executed > 0 && simElapsed > 0) {
-                    double instantTps = (executed * 1_000_000_000.0) / simElapsed;
-                    measuredTps = (measuredTps == 0) ? instantTps : (measuredTps * 0.8 + instantTps * 0.2);
-                }
-            } else {
+            if (world.getCreatures().isEmpty()) {
                 measuredTps = 0.0;
+                return;
             }
 
+            long simStart = System.nanoTime();
+            int executed = 0;
+            for (int i = 0; i < ticksPerFrame; i++) {
+                if (world.getCreatures().isEmpty()) break;
+                world.tick();
+                executed++;
+                if (world.getTickCount() % 10 == 0) recordSample();
+                if (System.nanoTime() - simStart > 12_000_000L) break;
+            }
+            long simElapsed = System.nanoTime() - simStart;
+            if (executed > 0 && simElapsed > 0) {
+                double instantTps = (executed * 1_000_000_000.0) / simElapsed;
+                measuredTps = measuredTps == 0 ? instantTps
+                        : measuredTps * 0.8 + instantTps * 0.2;
+                double instantSimMs = simElapsed / 1_000_000.0;
+                simMs = simMs == 0 ? instantSimMs
+                        : simMs * (1.0 - METRIC_EMA_ALPHA) + instantSimMs * METRIC_EMA_ALPHA;
+            }
             refreshTelemetry();
             canvas.repaint();
             chartPanel.repaint();
         });
-        timer.start();
+        simulationTimer.start();
     }
 
     private void togglePause() {
         paused = !paused;
         playPauseButton.setText(paused ? "PLAY" : "PAUSE");
+        if (paused) {
+            simulationTimer.stop();
+        } else {
+            lastFrameNanos = System.nanoTime();
+            simulationTimer.start();
+        }
+        refreshTelemetry(true);
+        canvas.repaint();
+        chartPanel.repaint();
     }
 
     private void stepOnce() {
@@ -322,11 +386,13 @@ public class SimulationFrame extends JFrame {
             togglePause();
         }
         if (!world.getCreatures().isEmpty()) {
+            long simStart = System.nanoTime();
             world.tick();
             if (world.getTickCount() % 10 == 0) {
                 recordSample();
             }
-            refreshTelemetry();
+            simMs = (System.nanoTime() - simStart) / 1_000_000.0;
+            refreshTelemetry(true);
             canvas.repaint();
             chartPanel.repaint();
         }
@@ -337,7 +403,9 @@ public class SimulationFrame extends JFrame {
         this.history.clear();
         recordSample();
         canvas.setWorld(world);
-        refreshTelemetry();
+        simMs = 0.0;
+        refreshTelemetry(true);
+        canvas.repaint();
         chartPanel.repaint();
     }
 
@@ -389,6 +457,14 @@ public class SimulationFrame extends JFrame {
     }
 
     private void refreshTelemetry() {
+        refreshTelemetry(false);
+    }
+
+    private void refreshTelemetry(boolean force) {
+        long refreshStart = System.nanoTime();
+        if (!force && refreshStart - lastTelemetryNanos < TELEMETRY_INTERVAL_NANOS) return;
+        lastTelemetryNanos = refreshStart;
+
         int nPlants = world.getPlants().size();
         int nHerb = 0;
         int nCarn = 0;
@@ -417,44 +493,125 @@ public class SimulationFrame extends JFrame {
             }
         }
 
-        headerTickLabel.setText(String.format("TICK: %d", world.getTickCount()));
-        headerTpsLabel.setText(String.format("SIM: %.0f TPS", measuredTps));
-        headerFpsLabel.setText(String.format("UI: %.0f FPS", measuredFps));
+        long tick = world.getTickCount();
+        if (tick != lastHeaderTick) {
+            headerTickLabel.setText(String.format("TICK: %d", tick));
+            lastHeaderTick = tick;
+        }
+        int tpsDisplay = (int) Math.round(measuredTps);
+        if (tpsDisplay != lastTpsDisplay) {
+            headerTpsLabel.setText(String.format("SIM: %d TPS", tpsDisplay));
+            lastTpsDisplay = tpsDisplay;
+        }
+        int fpsDisplay = (int) Math.round(measuredFps);
+        int paintDisplay = (int) Math.round(canvas.getPaintTotalMs());
+        if (fpsDisplay != lastFpsDisplay || paintDisplay != lastPaintDisplay) {
+            headerFpsLabel.setText(String.format("UI: %d FPS (P:%dms)", fpsDisplay, paintDisplay));
+            lastFpsDisplay = fpsDisplay;
+            lastPaintDisplay = paintDisplay;
+        }
         var climate = world.getClimate();
-        headerClimateLabel.setText(String.format("Y%d %s %s // %s",
-                climate.getYear(), climate.getCurrentSeason(),
-                climate.isNight() ? "NIGHT" : "DAY", climate.getCurrentWeather()));
-        headerClimateLabel.setForeground(switch (climate.getCurrentSeason()) {
-            case SPRING -> ACCENT_GREEN;
-            case SUMMER -> CLIMATE_SUMMER;
-            case AUTUMN -> CLIMATE_AUTUMN;
-            case WINTER -> CLIMATE_WINTER;
-        });
+        int year = climate.getYear();
+        int season = climate.getCurrentSeason().ordinal();
+        int weather = climate.getCurrentWeather().ordinal();
+        boolean night = climate.isNight();
+        if (year != lastClimateYear || season != lastClimateSeason
+                || weather != lastClimateWeather || night != lastClimateNight) {
+            headerClimateLabel.setText(String.format("Y%d %s %s // %s",
+                    year, climate.getCurrentSeason(), night ? "NIGHT" : "DAY",
+                    climate.getCurrentWeather()));
+            headerClimateLabel.setForeground(switch (climate.getCurrentSeason()) {
+                case SPRING -> ACCENT_GREEN;
+                case SUMMER -> CLIMATE_SUMMER;
+                case AUTUMN -> CLIMATE_AUTUMN;
+                case WINTER -> CLIMATE_WINTER;
+            });
+            lastClimateYear = year;
+            lastClimateSeason = season;
+            lastClimateWeather = weather;
+            lastClimateNight = night;
+        }
 
-        plantsStatLabel.setText(String.format("PLANTS     : %4d", nPlants));
-        herbivoresStatLabel.setText(String.format("HERBIVORES : %4d (v=%.2f | E=%.0f)",
-                nHerb, nHerb > 0 ? hSpeedSum / nHerb : 0.0, nHerb > 0 ? hEnergySum / nHerb : 0.0));
-        carnivoresStatLabel.setText(String.format("CARNIVORES : %4d (v=%.2f | E=%.0f)",
-                nCarn, nCarn > 0 ? cSpeedSum / nCarn : 0.0, nCarn > 0 ? cEnergySum / nCarn : 0.0));
-        totalEnergyLabel.setText(String.format("SYS ENERGY : %.0f", totalEnergy));
+        if (nPlants != lastPlants) {
+            plantsStatLabel.setText(String.format("PLANTS     : %4d", nPlants));
+            lastPlants = nPlants;
+        }
+        long herbSpeed = Math.round((nHerb == 0 ? 0.0 : hSpeedSum / nHerb) * 100.0);
+        long herbEnergy = Math.round(nHerb == 0 ? 0.0 : hEnergySum / nHerb);
+        if (nHerb != lastHerbCount || herbSpeed != lastHerbSpeed || herbEnergy != lastHerbEnergy) {
+            herbivoresStatLabel.setText(String.format("HERBIVORES : %4d (v=%.2f | E=%.0f)",
+                    nHerb, herbSpeed / 100.0, (double) herbEnergy));
+            lastHerbCount = nHerb;
+            lastHerbSpeed = herbSpeed;
+            lastHerbEnergy = herbEnergy;
+        }
+        long carnSpeed = Math.round((nCarn == 0 ? 0.0 : cSpeedSum / nCarn) * 100.0);
+        long carnEnergy = Math.round(nCarn == 0 ? 0.0 : cEnergySum / nCarn);
+        if (nCarn != lastCarnCount || carnSpeed != lastCarnSpeed || carnEnergy != lastCarnEnergy) {
+            carnivoresStatLabel.setText(String.format("CARNIVORES : %4d (v=%.2f | E=%.0f)",
+                    nCarn, carnSpeed / 100.0, (double) carnEnergy));
+            lastCarnCount = nCarn;
+            lastCarnSpeed = carnSpeed;
+            lastCarnEnergy = carnEnergy;
+        }
+        long energyDisplay = Math.round(totalEnergy);
+        if (energyDisplay != lastTotalEnergy) {
+            totalEnergyLabel.setText(String.format("SYS ENERGY : %.0f", (double) energyDisplay));
+            lastTotalEnergy = energyDisplay;
+        }
         BalanceTelemetry balance = world.getBalanceTelemetry();
-        maxGenerationLabel.setText(String.format("MAX GEN   : H=%d | C=%d",
-                balance.getMaxHerbivoreGeneration(), balance.getMaxCarnivoreGeneration()));
-        herbDeathsLabel.setText(String.format("DEATHS H  : P=%d S=%d D=%d O=%d",
-                balance.getHerbDeathsPredation(), balance.getHerbDeathsStarvation(),
-                balance.getHerbDeathsDehydration(), balance.getHerbDeathsOldAge()));
-        carnDeathsLabel.setText(String.format("DEATHS C  : S=%d D=%d O=%d",
-                balance.getCarnDeathsStarvation(), balance.getCarnDeathsDehydration(),
-                balance.getCarnDeathsOldAge()));
+        long herbGen = balance.getMaxHerbivoreGeneration();
+        long carnGen = balance.getMaxCarnivoreGeneration();
+        if (herbGen != lastHerbGeneration || carnGen != lastCarnGeneration) {
+            maxGenerationLabel.setText(String.format("MAX GEN   : H=%d | C=%d", herbGen, carnGen));
+            lastHerbGeneration = herbGen;
+            lastCarnGeneration = carnGen;
+        }
+        long herbPred = balance.getHerbDeathsPredation();
+        long herbStarve = balance.getHerbDeathsStarvation();
+        long herbDehyd = balance.getHerbDeathsDehydration();
+        long herbOld = balance.getHerbDeathsOldAge();
+        if (herbPred != lastHerbPredation || herbStarve != lastHerbStarvation
+                || herbDehyd != lastHerbDehydration || herbOld != lastHerbOldAge) {
+            herbDeathsLabel.setText(String.format("DEATHS H  : P=%d S=%d D=%d O=%d",
+                    herbPred, herbStarve, herbDehyd, herbOld));
+            lastHerbPredation = herbPred;
+            lastHerbStarvation = herbStarve;
+            lastHerbDehydration = herbDehyd;
+            lastHerbOldAge = herbOld;
+        }
+        long carnStarve = balance.getCarnDeathsStarvation();
+        long carnDehyd = balance.getCarnDeathsDehydration();
+        long carnOld = balance.getCarnDeathsOldAge();
+        if (carnStarve != lastCarnStarvation || carnDehyd != lastCarnDehydration
+                || carnOld != lastCarnOldAge) {
+            carnDeathsLabel.setText(String.format("DEATHS C  : S=%d D=%d O=%d",
+                    carnStarve, carnDehyd, carnOld));
+            lastCarnStarvation = carnStarve;
+            lastCarnDehydration = carnDehyd;
+            lastCarnOldAge = carnOld;
+        }
 
-        updateInspector(canvas.getSelectedCreature());
+        if (lastInspectorTick != tick || lastInspectorCreature != canvas.getSelectedCreature()) {
+            updateInspector(canvas.getSelectedCreature());
+        }
+        long refreshEnd = System.nanoTime();
+        double elapsedMs = (refreshEnd - refreshStart) / 1_000_000.0;
+        telemetryMs = telemetryMs == 0 ? elapsedMs
+                : telemetryMs * (1.0 - METRIC_EMA_ALPHA) + elapsedMs * METRIC_EMA_ALPHA;
+        headerFpsLabel.setToolTipText(canvas.getPaintBreakdown(telemetryMs, simMs));
     }
 
     private void updateInspector(Creature c) {
         if (c == null) {
-            inspectorLabel.setText("<html><span style='color:#8B949E'>Click any creature on the map<br>to inspect vision & metrics.</span></html>");
+            if (lastInspectorCreature != null || lastInspectorTick == Long.MIN_VALUE) {
+                inspectorLabel.setText("<html><span style='color:#8B949E'>Click any creature on the map<br>to inspect vision & metrics.</span></html>");
+            }
+            lastInspectorCreature = null;
+            lastInspectorTick = world.getTickCount();
             return;
         }
+        if (lastInspectorCreature == c && lastInspectorTick == world.getTickCount()) return;
         String status = c.isAlive()
                 ? "<span style='color:#4ADE80'>ALIVE</span>"
                 : "<span style='color:#F87171'>DECEASED (" + c.getDeathCause() + ")</span>";
@@ -488,6 +645,8 @@ public class SimulationFrame extends JFrame {
                 c.getX(),
                 c.getY()
         ));
+        lastInspectorCreature = c;
+        lastInspectorTick = world.getTickCount();
     }
 
     private JLabel createSectionTitle(String text) {
@@ -594,7 +753,7 @@ public class SimulationFrame extends JFrame {
         private void updateModeButtons() {
             for (int i = 0; i < modeButtons.length; i++) {
                 modeButtons[i].setForeground(i == mode ? TEXT_PRIMARY : TEXT_MUTED);
-                modeButtons[i].setBackground(i == mode ? new Color(45, 59, 73) : new Color(31, 35, 41));
+                modeButtons[i].setBackground(i == mode ? CHART_BUTTON_ACTIVE : CHART_BUTTON_IDLE);
             }
         }
 
@@ -612,6 +771,13 @@ public class SimulationFrame extends JFrame {
         }
 
         private class ChartPlot extends JPanel {
+            private int cachedPopulationMin = Integer.MIN_VALUE;
+            private int cachedPopulationMax = Integer.MIN_VALUE;
+            private String populationRangeLabel;
+            private long cachedMetricMin = Long.MIN_VALUE;
+            private long cachedMetricMax = Long.MIN_VALUE;
+            private String metricRangeLabel;
+
             ChartPlot() {
                 setOpaque(false);
             }
@@ -649,21 +815,26 @@ public class SimulationFrame extends JFrame {
                 }
                 int maxVal = Math.max(100, dataMaxVal);
 
-                g2.setColor(new Color(30, 35, 42));
+                g2.setColor(CHART_GUIDE);
                 g2.drawLine(pad, h / 2, w - pad, h / 2);
                 drawPopulationSeries(g2, n, w, h, pad, maxVal, 0, ACCENT_GREEN);
                 drawPopulationSeries(g2, n, w, h, pad, maxVal, 1, ACCENT_BLUE);
                 drawPopulationSeries(g2, n, w, h, pad, maxVal, 2, ACCENT_RED);
 
                 g2.setColor(TEXT_MUTED);
-                g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
-                g2.drawString("MIN: " + minVal + "  MAX: " + dataMaxVal, pad + 2, pad + 9);
+                if (minVal != cachedPopulationMin || dataMaxVal != cachedPopulationMax) {
+                    populationRangeLabel = String.format("MIN: %d  MAX: %d", minVal, dataMaxVal);
+                    cachedPopulationMin = minVal;
+                    cachedPopulationMax = dataMaxVal;
+                }
+                g2.setFont(CHART_LABEL_FONT);
+                g2.drawString(populationRangeLabel, pad + 2, pad + 9);
             }
 
             private void drawPopulationSeries(Graphics2D g2, int n, int w, int h, int pad,
                                               int maxVal, int series, Color color) {
                 g2.setColor(color);
-                g2.setStroke(new BasicStroke(series == 2 ? 1.6f : 1.5f));
+                g2.setStroke(CHART_STROKES[series]);
                 double stepX = (double) (w - 2 * pad) / (n - 1);
                 for (int i = 1; i < n; i++) {
                     int previous = populationValue(i - 1, series);
@@ -697,20 +868,28 @@ public class SimulationFrame extends JFrame {
                 double scaleMax = max + margin;
                 double scaleRange = scaleMax - scaleMin;
 
-                g2.setColor(new Color(30, 35, 42));
+                g2.setColor(CHART_GUIDE);
                 g2.drawLine(pad, h / 2, w - pad, h / 2);
                 drawMetricSeries(g2, n, w, h, pad, scaleMin, scaleRange, true, ACCENT_BLUE);
                 drawMetricSeries(g2, n, w, h, pad, scaleMin, scaleRange, false, ACCENT_RED);
 
                 g2.setColor(TEXT_MUTED);
-                g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
-                g2.drawString(String.format("MIN: %.2f  MAX: %.2f", min, max), pad + 2, pad + 9);
+                long metricMin = Math.round(min * 100.0);
+                long metricMax = Math.round(max * 100.0);
+                if (metricMin != cachedMetricMin || metricMax != cachedMetricMax) {
+                    metricRangeLabel = String.format("MIN: %.2f  MAX: %.2f",
+                            metricMin / 100.0, metricMax / 100.0);
+                    cachedMetricMin = metricMin;
+                    cachedMetricMax = metricMax;
+                }
+                g2.setFont(CHART_LABEL_FONT);
+                g2.drawString(metricRangeLabel, pad + 2, pad + 9);
             }
 
             private void drawMetricSeries(Graphics2D g2, int n, int w, int h, int pad,
                                           double scaleMin, double scaleRange, boolean herb, Color color) {
                 g2.setColor(color);
-                g2.setStroke(new BasicStroke(1.5f));
+                g2.setStroke(CHART_STROKES[0]);
                 double stepX = (double) (w - 2 * pad) / (n - 1);
                 for (int i = 1; i < n; i++) {
                     double previous = metricValue(i - 1, herb);
