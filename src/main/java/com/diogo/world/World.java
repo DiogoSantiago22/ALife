@@ -21,6 +21,10 @@ public class World {
     private static final double MAX_BUSH_RADIUS = 38.0;
     private static final double PLANT_NEAR_BUSH_CHANCE = 0.10;
     private static final double MIN_BUSH_SPACING = MAX_BUSH_RADIUS * 2.5;
+    private static final int MAX_PLANTS_PER_CELL = 28;
+    private static final int MAX_MANUAL_CREATURES = 2400;
+    private static final int MAX_MANUAL_BUSHES = 64;
+    private static final double MANUAL_BUSH_RADIUS = 30.0;
     public static final double HERBIVORE_MAX_TURN_RATE = 0.85;
     public static final double CARNIVORE_MAX_TURN_RATE = 0.50;
     public static final double PREDATION_BASE_ENERGY = 10.0;
@@ -188,6 +192,72 @@ public class World {
         handleReproduction();
         tickCount++;
         balanceTelemetry.onEndOfTick(this);
+    }
+
+    public boolean addPlantAt(double x, double y) {
+        if (!prepareManualPosition(x, y) || plants.size() >= maxPlants
+                || terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) == BiomeType.WATER) {
+            return false;
+        }
+        int gridCol = grid.wrapCol((int) (spawnPosBuffer[0] / grid.getCellSize()));
+        int gridRow = grid.wrapRow((int) (spawnPosBuffer[1] / grid.getCellSize()));
+        List<Plant> bucket = grid.getPlantBucket(gridRow, gridCol);
+        int livePlantsInCell = 0;
+        for (int i = 0; i < bucket.size(); i++) {
+            if (bucket.get(i).isAlive()) livePlantsInCell++;
+        }
+        if (livePlantsInCell >= MAX_PLANTS_PER_CELL) return false;
+        Plant plant = new Plant(spawnPosBuffer[0], spawnPosBuffer[1], 25.0, 2.0);
+        plants.add(plant);
+        grid.insertPlant(plant);
+        return true;
+    }
+
+    public boolean addHerbivoreAt(double x, double y) {
+        if (!prepareManualPosition(x, y) || creatures.size() >= MAX_MANUAL_CREATURES) {
+            return false;
+        }
+        Herbivore herbivore = new Herbivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
+                random.nextDouble(Math.PI * 2.0), 115.0, Genome.createHerbivore(random));
+        herbivore.setInitialAge(random.nextInt(250, 1601));
+        creatures.add(herbivore);
+        grid.insertCreature(herbivore);
+        return true;
+    }
+
+    public boolean addCarnivoreAt(double x, double y) {
+        if (!prepareManualPosition(x, y) || creatures.size() >= MAX_MANUAL_CREATURES) {
+            return false;
+        }
+        Carnivore carnivore = new Carnivore(nextEntityId++, spawnPosBuffer[0], spawnPosBuffer[1],
+                random.nextDouble(Math.PI * 2.0), 110.0, Genome.createCarnivore(random));
+        carnivore.setInitialAge(random.nextInt(250, 1601));
+        creatures.add(carnivore);
+        grid.insertCreature(carnivore);
+        return true;
+    }
+
+    public boolean addBushAt(double x, double y) {
+        if (!prepareManualPosition(x, y) || bushes.size() >= MAX_MANUAL_BUSHES) {
+            return false;
+        }
+        if (terrain.getBiomeAt(spawnPosBuffer[0], spawnPosBuffer[1]) == BiomeType.WATER) return false;
+        Bush bush = new Bush(spawnPosBuffer[0], spawnPosBuffer[1], MANUAL_BUSH_RADIUS);
+        bushes.add(bush);
+        grid.insertBush(bush);
+        return true;
+    }
+
+    public boolean paintWaterAt(double x, double y, double radius) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) return false;
+        return terrain.paintWaterDisk(wrapCoordinate(x, width), wrapCoordinate(y, height), radius);
+    }
+
+    private boolean prepareManualPosition(double x, double y) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) return false;
+        spawnPosBuffer[0] = wrapCoordinate(x, width);
+        spawnPosBuffer[1] = wrapCoordinate(y, height);
+        return true;
     }
 
     private void handleNeuralSensing() {
@@ -618,7 +688,7 @@ public class World {
             for (int i = 0; i < bucket.size(); i++) {
                 if (bucket.get(i).isAlive()) livePlantsInCell++;
             }
-            if (livePlantsInCell >= 28) continue;
+            if (livePlantsInCell >= MAX_PLANTS_PER_CELL) continue;
 
             Plant plant = new Plant(spawnPosBuffer[0], spawnPosBuffer[1], 25.0, 2.0);
             plants.add(plant);

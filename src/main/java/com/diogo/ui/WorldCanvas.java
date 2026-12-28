@@ -56,6 +56,9 @@ public class WorldCanvas extends JPanel {
     private static final Color RAIN_TINT = new Color(180, 210, 235, 48);
     private static final Color ZOOM_BACKGROUND = new Color(12, 15, 19, 205);
     private static final Color ZOOM_TEXT_COLOR = new Color(226, 232, 240, 235);
+    private static final Color TOOL_CURSOR_COLOR = new Color(226, 232, 240, 210);
+    private static final Color WATER_CURSOR_COLOR = new Color(56, 189, 248, 215);
+    private static final Color PLANT_CURSOR_COLOR = new Color(74, 222, 128, 215);
     private static final Font ZOOM_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 11);
     private static final Color VISION_HERB_FILL = new Color(82, 183, 212, 10);
     private static final Color VISION_CARN_FILL = new Color(216, 92, 75, 10);
@@ -125,6 +128,7 @@ public class WorldCanvas extends JPanel {
     private static final BasicStroke PLANT_STROKE = new BasicStroke(0.8f,
             BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final BasicStroke SELECTED_STROKE = new BasicStroke(1.7f);
+    private static final BasicStroke TOOL_CURSOR_STROKE = new BasicStroke(1.15f);
     private static final BasicStroke DASHED_STROKE = new BasicStroke(1.0f,
             BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10.0f, new float[]{4.0f, 4.0f}, 0.0f);
     private final double[] phaseEmaMs = new double[6];
@@ -148,6 +152,7 @@ public class WorldCanvas extends JPanel {
     private TerrainMap terrainSource;
     private BufferedImage terrainImage;
     private Creature selectedCreature;
+    private MapTool mapTool = MapTool.INSPECT;
     private boolean showGrid = true;
     private boolean showTerrain = true;
     private boolean showBushes = true;
@@ -172,6 +177,14 @@ public class WorldCanvas extends JPanel {
     private int dragX;
     private int dragY;
     private boolean panning;
+    private boolean leftPainting;
+    private boolean cursorInside;
+    private int cursorScreenX;
+    private int cursorScreenY;
+    private long lastToolActionNanos;
+    private Runnable onMapEdited;
+
+    private static final long TOOL_DRAG_INTERVAL_NANOS = 90_000_000L;
 
     private final double[] px = new double[MAX_PARTICLES];
     private final double[] py = new double[MAX_PARTICLES];
@@ -207,21 +220,56 @@ public class WorldCanvas extends JPanel {
                     dragX = e.getX();
                     dragY = e.getY();
                 } else if (e.getButton() == MouseEvent.BUTTON1) {
-                    selectCreatureAt(e.getX(), e.getY());
-                    if (e.getClickCount() >= 2 && selectedCreature == null) resetCamera();
+                    cursorInside = true;
+                    cursorScreenX = e.getX();
+                    cursorScreenY = e.getY();
+                    if (mapTool == MapTool.INSPECT) {
+                        leftPainting = false;
+                        selectCreatureAt(e.getX(), e.getY());
+                        if (e.getClickCount() >= 2 && selectedCreature == null) resetCamera();
+                    } else {
+                        leftPainting = true;
+                        applyMapToolAtScreen(e.getX(), e.getY(), true);
+                    }
                 }
             }
 
             @Override
             public void mouseReleased(MouseEvent e) {
                 if (isPanButton(e)) panning = false;
+                if (e.getButton() == MouseEvent.BUTTON1) leftPainting = false;
+            }
+
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                cursorInside = true;
+                cursorScreenX = e.getX();
+                cursorScreenY = e.getY();
+                if (mapTool != MapTool.INSPECT) repaint();
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                cursorInside = false;
+                repaint();
             }
         });
 
         addMouseMotionListener(new MouseAdapter() {
             @Override
             public void mouseDragged(MouseEvent e) {
-                if (!panning) return;
+                cursorInside = true;
+                cursorScreenX = e.getX();
+                cursorScreenY = e.getY();
+                if (!panning) {
+                    if (leftPainting && mapTool != MapTool.INSPECT
+                            && (e.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) != 0) {
+                        applyMapToolAtScreen(e.getX(), e.getY(), false);
+                    } else if (mapTool != MapTool.INSPECT) {
+                        repaint();
+                    }
+                    return;
+                }
                 double scale = getScale() * zoom;
                 if (scale <= 0.0) return;
                 camX -= (e.getX() - dragX) / scale;
@@ -230,6 +278,14 @@ public class WorldCanvas extends JPanel {
                 dragY = e.getY();
                 clampCamera();
                 repaint();
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                cursorInside = true;
+                cursorScreenX = e.getX();
+                cursorScreenY = e.getY();
+                if (mapTool != MapTool.INSPECT) repaint();
             }
         });
 
@@ -296,6 +352,21 @@ public class WorldCanvas extends JPanel {
         this.onSelectionChanged = listener;
     }
 
+    public void setOnMapEdited(Runnable listener) {
+        this.onMapEdited = listener;
+    }
+
+    public void setMapTool(MapTool mapTool) {
+        if (mapTool == null) throw new IllegalArgumentException("A ferramenta do mapa é obrigatória");
+        this.mapTool = mapTool;
+        leftPainting = false;
+        repaint();
+    }
+
+    public MapTool getMapTool() {
+        return mapTool;
+    }
+
     public Creature getSelectedCreature() {
         return selectedCreature;
     }
@@ -331,6 +402,40 @@ public class WorldCanvas extends JPanel {
         }
         selectedCreature = closest;
         if (onSelectionChanged != null) onSelectionChanged.accept(closest);
+        repaint();
+    }
+
+    private void applyMapToolAtScreen(int mouseX, int mouseY, boolean immediate) {
+        long now = System.nanoTime();
+        if (!immediate && now - lastToolActionNanos < TOOL_DRAG_INTERVAL_NANOS) {
+            repaint();
+            return;
+        }
+        lastToolActionNanos = now;
+        if (!screenToWorld(mouseX, mouseY)) {
+            repaint();
+            return;
+        }
+        boolean changed = switch (mapTool) {
+            case INSPECT -> false;
+            case PLANT -> world.addPlantAt(screenWorldX, screenWorldY);
+            case HERBIVORE -> world.addHerbivoreAt(screenWorldX, screenWorldY);
+            case CARNIVORE -> world.addCarnivoreAt(screenWorldX, screenWorldY);
+            case BUSH -> world.addBushAt(screenWorldX, screenWorldY);
+            case WATER -> world.paintWaterAt(screenWorldX, screenWorldY,
+                    world.getTerrain().getCellSize() * 1.5);
+        };
+        if (changed) {
+            if (mapTool == MapTool.WATER) {
+                terrainImage = null;
+            } else if (mapTool == MapTool.BUSH) {
+                bushCacheTick = Long.MIN_VALUE;
+                if (bushHasHidden.length < world.getBushes().size()) {
+                    bushHasHidden = new boolean[world.getBushes().size()];
+                }
+            }
+            if (onMapEdited != null) onMapEdited.run();
+        }
         repaint();
     }
 
@@ -524,8 +629,14 @@ public class WorldCanvas extends JPanel {
             drawZoomHint((Graphics2D) g);
             hintNanos = System.nanoTime() - phaseStart;
         }
+        long cursorNanos = 0L;
+        if (mapTool != MapTool.INSPECT && cursorInside) {
+            phaseStart = System.nanoTime();
+            drawToolCursor((Graphics2D) g);
+            cursorNanos = System.nanoTime() - phaseStart;
+        }
         updatePaintPhaseElapsed(PHASE_OVERLAYS,
-                overlayNanos + particleNanos + borderNanos + hintNanos);
+                overlayNanos + particleNanos + borderNanos + hintNanos + cursorNanos);
 
         long paintEnd = System.nanoTime();
         double elapsedMs = (paintEnd - paintStart) / 1_000_000.0;
@@ -1123,6 +1234,32 @@ public class WorldCanvas extends JPanel {
         g2.drawString(zoomLabel, x + 6, baseline);
         g2.setComposite(previousComposite);
         g2.setFont(previousFont);
+        g2.setColor(previousColor);
+    }
+
+    private void drawToolCursor(Graphics2D g2) {
+        Color previousColor = g2.getColor();
+        Stroke previousStroke = g2.getStroke();
+        double radius = switch (mapTool) {
+            case PLANT -> 8.0;
+            case HERBIVORE, CARNIVORE -> 16.0;
+            case BUSH -> 30.0;
+            case WATER -> world.getTerrain().getCellSize() * 1.5;
+            case INSPECT -> 0.0;
+        };
+        int pixelRadius = Math.max(7, (int) Math.round(radius * getScale() * zoom));
+        Color cursorColor = switch (mapTool) {
+            case PLANT -> PLANT_CURSOR_COLOR;
+            case WATER -> WATER_CURSOR_COLOR;
+            default -> TOOL_CURSOR_COLOR;
+        };
+        g2.setColor(cursorColor);
+        g2.setStroke(TOOL_CURSOR_STROKE);
+        g2.drawOval(cursorScreenX - pixelRadius, cursorScreenY - pixelRadius,
+                pixelRadius * 2, pixelRadius * 2);
+        g2.drawLine(cursorScreenX - 3, cursorScreenY, cursorScreenX + 3, cursorScreenY);
+        g2.drawLine(cursorScreenX, cursorScreenY - 3, cursorScreenX, cursorScreenY + 3);
+        g2.setStroke(previousStroke);
         g2.setColor(previousColor);
     }
 

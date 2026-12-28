@@ -16,6 +16,7 @@ import javax.swing.border.MatteBorder;
 import javax.swing.plaf.basic.BasicButtonUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicToggleButtonUI;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -125,6 +126,7 @@ public class SimulationFrame extends JFrame {
     private JLabel chartSectionTitle;
     private JTextField seedField;
     private JComboBox<ScenarioPreset> scenarioSelector;
+    private JComboBox<MapTool> mapToolSelector;
     private JComboBox<String> weatherOverrideSelector;
     private JCheckBox camouflageCheck;
     private JCheckBox gridCheck;
@@ -172,6 +174,11 @@ public class SimulationFrame extends JFrame {
         add(sidebar, BorderLayout.EAST);
 
         canvas.setOnSelectionChanged(this::updateInspector);
+        canvas.setOnMapEdited(() -> {
+            refreshTelemetry(true);
+            canvas.repaint();
+        });
+        installMapToolBindings();
         refreshTelemetry();
 
         // Atalho Barra de Espaço para Play/Pause
@@ -182,6 +189,37 @@ public class SimulationFrame extends JFrame {
             }
             return false;
         });
+    }
+
+    private void installMapToolBindings() {
+        for (MapTool tool : MapTool.values()) {
+            String actionKey = "map-tool-" + tool.ordinal();
+            getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                    .put(KeyStroke.getKeyStroke(KeyEvent.VK_1 + tool.ordinal(), 0), actionKey);
+            getRootPane().getActionMap().put(actionKey, new AbstractAction() {
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                    Component focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+                            .getFocusOwner();
+                    if (!(focusOwner instanceof JTextComponent)) selectMapTool(tool);
+                }
+            });
+        }
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "map-tool-inspect");
+        getRootPane().getActionMap().put("map-tool-inspect", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                selectMapTool(MapTool.INSPECT);
+            }
+        });
+    }
+
+    private void selectMapTool(MapTool tool) {
+        canvas.setMapTool(tool);
+        if (mapToolSelector != null && mapToolSelector.getSelectedItem() != tool) {
+            mapToolSelector.setSelectedItem(tool);
+        }
     }
 
     private JPanel buildTopBar() {
@@ -344,6 +382,41 @@ public class SimulationFrame extends JFrame {
         seedRow.add(randomSeedButton);
         sidebar.add(Box.createVerticalStrut(7));
         sidebar.add(seedRow);
+
+        JPanel toolRow = new JPanel(new BorderLayout(6, 0));
+        toolRow.setOpaque(false);
+        toolRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        toolRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+        JLabel toolLabel = createMonoLabel("MAP TOOL", TEXT_MUTED, 10);
+        toolLabel.setToolTipText("Choose what a left click or drag does on the map.");
+        mapToolSelector = new JComboBox<>(MapTool.values());
+        mapToolSelector.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 10));
+        mapToolSelector.setBackground(BG_MAIN);
+        mapToolSelector.setForeground(TEXT_PRIMARY);
+        mapToolSelector.setFocusable(false);
+        mapToolSelector.setToolTipText(
+                "Choose a map action. Keys 1–6 select tools; Escape returns to inspection.");
+        mapToolSelector.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list,
+                        value instanceof MapTool tool ? tool.getLabel() : value,
+                        index, isSelected, cellHasFocus);
+                setOpaque(true);
+                setBackground(isSelected ? CHART_BUTTON_ACTIVE : BG_MAIN);
+                setForeground(isSelected ? TEXT_PRIMARY : TEXT_MUTED);
+                return this;
+            }
+        });
+        mapToolSelector.addActionListener(e -> {
+            Object selected = mapToolSelector.getSelectedItem();
+            if (selected instanceof MapTool tool) canvas.setMapTool(tool);
+        });
+        toolRow.add(toolLabel, BorderLayout.WEST);
+        toolRow.add(mapToolSelector, BorderLayout.CENTER);
+        sidebar.add(Box.createVerticalStrut(5));
+        sidebar.add(toolRow);
 
         JPanel scenarioRow = new JPanel(new BorderLayout(6, 0));
         scenarioRow.setOpaque(false);

@@ -20,7 +20,9 @@ public class TerrainMap {
     private final boolean[] nearWater;
     private final int[] nearestWaterCell;
     private final double[] plantWeightCdf;
-    private final double totalPlantWeight;
+    private final int[] paintedWaterCells;
+    private double totalPlantWeight;
+    private int waterCellCount;
 
     public TerrainMap(double width, double height, double cellSize) {
         this(width, height, cellSize, 0L);
@@ -54,6 +56,7 @@ public class TerrainMap {
         this.nearWater = new boolean[cellCount];
         this.nearestWaterCell = new int[cellCount];
         this.plantWeightCdf = new double[cellCount];
+        this.paintedWaterCells = new int[cellCount];
 
         for (int row = 0; row < rows; row++) {
             for (int col = 0; col < cols; col++) {
@@ -94,6 +97,7 @@ public class TerrainMap {
         if (waterCount == 0) {
             throw new IllegalStateException("O mapa de terreno tem de conter pelo menos uma célula de água");
         }
+        this.waterCellCount = waterCount;
         int[] waterCells = new int[waterCount];
         int waterIndex = 0;
         for (int i = 0; i < cellCount; i++) {
@@ -236,6 +240,86 @@ public class TerrainMap {
         return true;
     }
 
+    public boolean paintWaterDisk(double x, double y, double radius) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(radius)
+                || radius < 0.0) {
+            return false;
+        }
+        double centerX = wrap(x, width);
+        double centerY = wrap(y, height);
+        double radiusSq = radius * radius;
+        int changedCount = 0;
+        double removedPlantWeight = 0.0;
+
+        for (int index = 0; index < biomes.length; index++) {
+            if (biomes[index] == BiomeType.WATER) continue;
+            int col = index % cols;
+            int row = index / cols;
+            double cellX = col * cellSize
+                    + Math.min(cellSize, width - (col * cellSize)) * 0.5;
+            double cellY = row * cellSize
+                    + Math.min(cellSize, height - (row * cellSize)) * 0.5;
+            double dx = cellX - centerX;
+            double dy = cellY - centerY;
+            if (dx > width * 0.5) dx -= width;
+            else if (dx < -width * 0.5) dx += width;
+            if (dy > height * 0.5) dy -= height;
+            else if (dy < -height * 0.5) dy += height;
+            if ((dx * dx) + (dy * dy) <= radiusSq) {
+                paintedWaterCells[changedCount++] = index;
+                removedPlantWeight += biomes[index].getPlantSpawnWeight();
+            }
+        }
+
+        if (changedCount == 0 || totalPlantWeight - removedPlantWeight <= 0.0) {
+            return false;
+        }
+
+        for (int i = 0; i < changedCount; i++) {
+            int waterCell = paintedWaterCells[i];
+            biomes[waterCell] = BiomeType.WATER;
+            int row = waterCell / cols;
+            int col = waterCell % cols;
+            for (int dy = -1; dy <= 1; dy++) {
+                int neighborRow = wrapRow(row + dy);
+                for (int dx = -1; dx <= 1; dx++) {
+                    nearWater[neighborRow * cols + wrapCol(col + dx)] = true;
+                }
+            }
+        }
+
+        waterCellCount += changedCount;
+        for (int index = 0; index < biomes.length; index++) {
+            int nearest = nearestWaterCell[index];
+            double nearestDistanceSq = cellDistanceSq(index, nearest);
+            for (int i = 0; i < changedCount; i++) {
+                int candidate = paintedWaterCells[i];
+                double candidateDistanceSq = cellDistanceSq(index, candidate);
+                if (candidateDistanceSq < nearestDistanceSq) {
+                    nearestDistanceSq = candidateDistanceSq;
+                    nearest = candidate;
+                }
+            }
+            nearestWaterCell[index] = nearest;
+        }
+
+        double cumulativeWeight = 0.0;
+        for (int index = 0; index < biomes.length; index++) {
+            cumulativeWeight += biomes[index].getPlantSpawnWeight();
+            plantWeightCdf[index] = cumulativeWeight;
+        }
+        totalPlantWeight = cumulativeWeight;
+        return true;
+    }
+
+    private double cellDistanceSq(int firstCell, int secondCell) {
+        int dx = Math.abs((firstCell % cols) - (secondCell % cols));
+        int dy = Math.abs((firstCell / cols) - (secondCell / cols));
+        dx = Math.min(dx, cols - dx);
+        dy = Math.min(dy, rows - dy);
+        return (double) (dx * dx) + (double) (dy * dy);
+    }
+
     public int samplePlantCellIndex(Random random) {
         double sample = random.nextDouble(totalPlantWeight);
         int low = 0;
@@ -254,6 +338,7 @@ public class TerrainMap {
     public double getCellSize() { return cellSize; }
     public long getSeed() { return seed; }
     public TerrainLayout getLayout() { return layout; }
+    public int getWaterCellCount() { return waterCellCount; }
 
     private int wrapCol(int col) {
         int mod = col % cols;
