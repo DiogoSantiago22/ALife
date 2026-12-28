@@ -16,6 +16,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
@@ -24,52 +25,221 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public class WorldCanvas extends JPanel {
+    private static final int TERRAIN_PIXELS = 250;
+    private static final int MAX_PARTICLES = 180;
+    private static final int DUST = 0;
+    private static final int POLLEN = 1;
+    private static final int LEAF = 2;
+    private static final int SNOW = 3;
+
     private static final Color BG_COLOR = new Color(17, 19, 23);
     private static final Color GRID_LINE_COLOR = new Color(34, 39, 48);
-    private static final Color GRID_TEXT_COLOR = new Color(75, 85, 99);
-    private static final Color PLANT_COLOR = new Color(74, 222, 128);
-    private static final Color HERBIVORE_COLOR = new Color(56, 189, 248);
-    private static final Color CARNIVORE_COLOR = new Color(248, 113, 113);
     private static final Color SELECTION_RING = new Color(250, 204, 21);
     private static final Color DIGESTION_RING = new Color(251, 191, 36, 175);
     private static final Color HYDRATION_RING = new Color(56, 189, 248, 190);
-    private static final Color BUSH_FILL = new Color(25, 62, 39, 110);
-    private static final Color BUSH_OUTLINE = new Color(58, 105, 68, 165);
-    private static final Color CARCASS_FRESH = new Color(133, 111, 82, 205);
-    private static final Color CARCASS_MID = new Color(112, 104, 91, 165);
-    private static final Color CARCASS_FADED = new Color(91, 93, 92, 120);
+    private static final Color SHADOW = new Color(7, 12, 12, 115);
+    private static final Color OUTLINE = new Color(20, 28, 31, 220);
+    private static final Color HIDDEN_OUTLINE = new Color(20, 28, 31, 170);
+    private static final Color HERB_EAR = new Color(225, 225, 202);
+    private static final Color CARN_NOSE = new Color(45, 32, 34);
+    private static final Color BUSH_HIGHLIGHT = new Color(116, 145, 83, 125);
+    private static final Color BUSH_HIDDEN_HIGHLIGHT = new Color(116, 145, 83, 90);
+    private static final Color BORDER_COLOR = new Color(55, 65, 81);
+    private static final Color DROUGHT_TINT = new Color(235, 157, 48, 16);
+    private static final Color RAIN_TINT = new Color(180, 210, 235, 48);
+    private static final Color ZOOM_TEXT_COLOR = new Color(226, 232, 240, 190);
+    private static final Font ZOOM_FONT = new Font(Font.MONOSPACED, Font.PLAIN, 10);
+    private static final Color VISION_HERB_FILL = new Color(82, 183, 212, 10);
+    private static final Color VISION_CARN_FILL = new Color(216, 92, 75, 10);
+    private static final Color VISION_HERB_SELECTED = new Color(82, 183, 212, 34);
+    private static final Color VISION_CARN_SELECTED = new Color(216, 92, 75, 34);
+    private static final Color VISION_HERB_LINE = new Color(82, 183, 212, 130);
+    private static final Color VISION_CARN_LINE = new Color(216, 92, 75, 130);
+    private static final AlphaComposite SEASON_OVERLAY = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.045f);
+    private static final AlphaComposite WINTER_OVERLAY = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.08f);
+    private static final Color[] HIDDEN_HERB_COLORS = {
+            new Color(104, 207, 220, 198), new Color(82, 183, 212, 198),
+            new Color(139, 218, 228, 198), new Color(190, 225, 214, 198),
+            new Color(124, 191, 201, 198), new Color(173, 206, 194, 198)
+    };
+    private static final Color[] HIDDEN_CARN_COLORS = {
+            new Color(216, 92, 75, 198), new Color(190, 73, 65, 198),
+            new Color(230, 129, 70, 198), new Color(194, 102, 75, 198),
+            new Color(224, 153, 82, 198), new Color(180, 84, 76, 198)
+    };
+    private static final Color[] TERRAIN_COLORS = {
+            new Color(14, 43, 62), new Color(23, 65, 81), new Color(34, 89, 99),
+            new Color(35, 83, 53), new Color(48, 101, 57), new Color(57, 112, 63),
+            new Color(91, 94, 55), new Color(105, 101, 58), new Color(121, 106, 64),
+            new Color(168, 126, 76), new Color(184, 142, 87), new Color(198, 155, 99)
+    };
+    private static final Color[] HERB_COLORS = {
+            new Color(104, 207, 220), new Color(82, 183, 212), new Color(139, 218, 228),
+            new Color(190, 225, 214), new Color(124, 191, 201), new Color(173, 206, 194)
+    };
+    private static final Color[] CARN_COLORS = {
+            new Color(216, 92, 75), new Color(190, 73, 65), new Color(230, 129, 70),
+            new Color(194, 102, 75), new Color(224, 153, 82), new Color(180, 84, 76)
+    };
+    private static final Color[] PLANT_SPRING = {
+            new Color(107, 218, 105), new Color(76, 195, 91), new Color(142, 222, 113)
+    };
+    private static final Color[] PLANT_SUMMER = {
+            new Color(75, 190, 77), new Color(94, 211, 76), new Color(165, 201, 72)
+    };
+    private static final Color[] PLANT_AUTUMN = {
+            new Color(187, 153, 70), new Color(150, 143, 59), new Color(199, 123, 53)
+    };
+    private static final Color[] PLANT_WINTER = {
+            new Color(119, 161, 133), new Color(133, 171, 153), new Color(98, 144, 131)
+    };
+    private static final Color[] BUSH_GREENS = {
+            new Color(21, 54, 35, 205), new Color(27, 68, 42, 205),
+            new Color(35, 79, 47, 205), new Color(49, 91, 54, 205)
+    };
+    private static final Color[] BUSH_HIDDEN_GREENS = {
+            new Color(21, 54, 35, 148), new Color(27, 68, 42, 148),
+            new Color(35, 79, 47, 148), new Color(49, 91, 54, 148)
+    };
+    private static final Color[] NIGHT_TINTS = new Color[25];
+    private static final Color[] CARCASS_COLORS = new Color[32];
+    private static final Color[] EXHAUSTION_COLORS = new Color[8];
+    private static final Color[] PARTICLE_COLORS = {
+            new Color(180, 156, 112, 155), new Color(238, 231, 173, 145),
+            new Color(190, 118, 60, 155), new Color(220, 235, 244, 175)
+    };
+    private static final BasicStroke FINE_STROKE = new BasicStroke(0.65f);
+    private static final BasicStroke BODY_STROKE = new BasicStroke(0.72f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke PLANT_STROKE = new BasicStroke(0.8f,
+            BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke SELECTED_STROKE = new BasicStroke(1.7f);
+    private static final BasicStroke DASHED_STROKE = new BasicStroke(1.0f,
+            BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10.0f, new float[]{4.0f, 4.0f}, 0.0f);
+
+    static {
+        for (int i = 0; i < NIGHT_TINTS.length; i++) {
+            NIGHT_TINTS[i] = new Color(12, 21, 43, i);
+        }
+        for (int i = 0; i < CARCASS_COLORS.length; i++) {
+            int alpha = 45 + (i * 5);
+            CARCASS_COLORS[i] = new Color(132, 116, 94, Math.min(205, alpha));
+        }
+        for (int i = 0; i < EXHAUSTION_COLORS.length; i++) {
+            EXHAUSTION_COLORS[i] = new Color(219, 171, 106, 65 + i * 18);
+        }
+    }
 
     private World world;
+    private TerrainMap terrainSource;
     private BufferedImage terrainImage;
     private Creature selectedCreature;
     private boolean showGrid = true;
     private boolean showTerrain = true;
     private boolean showBushes = true;
     private boolean showClimateOverlay = true;
-    private boolean showAllVisionCones = false;
+    private boolean showAllVisionCones;
     private Consumer<Creature> onSelectionChanged;
+    private long lastRenderedTick = -1;
+    private double screenWorldX;
+    private double screenWorldY;
+    private String zoomLabel = "ZOOM 1.0x | Right-drag pan | R reset";
+
+    private double zoom = 1.0;
+    private double camX;
+    private double camY;
+    private int dragX;
+    private int dragY;
+    private boolean panning;
+
+    private final double[] px = new double[MAX_PARTICLES];
+    private final double[] py = new double[MAX_PARTICLES];
+    private final double[] pvx = new double[MAX_PARTICLES];
+    private final double[] pvy = new double[MAX_PARTICLES];
+    private final double[] pLife = new double[MAX_PARTICLES];
+    private final double[] pMaxLife = new double[MAX_PARTICLES];
+    private final int[] pType = new int[MAX_PARTICLES];
+    private final int[] pSize = new int[MAX_PARTICLES];
+    private long rngState = 0xD1B54A32D192ED03L;
+    private long lastParticleTick = Long.MIN_VALUE;
+    private int nextParticle;
+    private int liveParticleCount;
+
+    private final Ellipse2D.Double reusableEllipse = new Ellipse2D.Double();
+    private final Ellipse2D.Double reusableShadow = new Ellipse2D.Double();
+    private final Arc2D.Double reusableArc = new Arc2D.Double();
+    private final Path2D.Double bodyPath = new Path2D.Double();
+    private final AffineTransform reusableTransform = new AffineTransform();
 
     public WorldCanvas(World world) {
         this.world = world;
-        this.terrainImage = createTerrainImage(world.getTerrain());
+        this.terrainSource = world.getTerrain();
         setBackground(BG_COLOR);
         setDoubleBuffered(true);
+        installInputBindings();
 
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                selectCreatureAt(e.getX(), e.getY());
+                if (isPanButton(e)) {
+                    panning = true;
+                    dragX = e.getX();
+                    dragY = e.getY();
+                } else if (e.getButton() == MouseEvent.BUTTON1) {
+                    selectCreatureAt(e.getX(), e.getY());
+                    if (e.getClickCount() >= 2 && selectedCreature == null) resetCamera();
+                }
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (isPanButton(e)) panning = false;
+            }
+        });
+
+        addMouseMotionListener(new MouseAdapter() {
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (!panning) return;
+                double scale = getScale() * zoom;
+                if (scale <= 0.0) return;
+                camX -= (e.getX() - dragX) / scale;
+                camY -= (e.getY() - dragY) / scale;
+                dragX = e.getX();
+                dragY = e.getY();
+                clampCamera();
+                repaint();
+            }
+        });
+
+        addMouseWheelListener(e -> zoomAt(e.getX(), e.getY(), e.getPreciseWheelRotation()));
+    }
+
+    private void installInputBindings() {
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke('R'), "reset-camera");
+        getActionMap().put("reset-camera", new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                resetCamera();
             }
         });
     }
 
+    private static boolean isPanButton(MouseEvent e) {
+        return e.getButton() == MouseEvent.BUTTON2 || e.getButton() == MouseEvent.BUTTON3;
+    }
+
     public void setWorld(World world) {
         this.world = world;
-        this.terrainImage = createTerrainImage(world.getTerrain());
+        this.terrainSource = null;
+        this.terrainImage = null;
+        this.lastRenderedTick = -1;
         this.selectedCreature = null;
-        if (onSelectionChanged != null) {
-            onSelectionChanged.accept(null);
-        }
+        this.zoom = 1.0;
+        this.camX = 0.0;
+        this.camY = 0.0;
+        clearParticles();
+        if (onSelectionChanged != null) onSelectionChanged.accept(null);
         repaint();
     }
 
@@ -107,180 +277,255 @@ public class WorldCanvas extends JPanel {
     }
 
     private void selectCreatureAt(int mouseX, int mouseY) {
-        double scale = getScale();
-        double offsetX = getOffsetX(scale);
-        double offsetY = getOffsetY(scale);
-
-        double worldX = (mouseX - offsetX) / scale;
-        double worldY = (mouseY - offsetY) / scale;
-
+        if (!screenToWorld(mouseX, mouseY)) return;
+        double worldX = screenWorldX;
+        double worldY = screenWorldY;
         Creature closest = null;
-        double bestDistSq = 25.0 * 25.0; // Raio de clique tolerante
-
+        double bestDistSq = 25.0 * 25.0;
         List<Creature> creatures = world.getCreatures();
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
             if (!c.isAlive()) continue;
-            double dx = c.getX() - worldX;
-            double dy = c.getY() - worldY;
+            double dx = toroidalDelta(c.getX() - worldX, world.getWidth());
+            double dy = toroidalDelta(c.getY() - worldY, world.getHeight());
             double distSq = dx * dx + dy * dy;
             if (distSq < bestDistSq) {
                 bestDistSq = distSq;
                 closest = c;
             }
         }
-
-        this.selectedCreature = closest;
-        if (onSelectionChanged != null) {
-            onSelectionChanged.accept(closest);
-        }
+        selectedCreature = closest;
+        if (onSelectionChanged != null) onSelectionChanged.accept(closest);
         repaint();
     }
 
+    private static double toroidalDelta(double delta, double size) {
+        if (delta > size * 0.5) return delta - size;
+        if (delta < -size * 0.5) return delta + size;
+        return delta;
+    }
+
     private double getScale() {
-        double scaleX = (getWidth() - 2.0) / world.getWidth();
-        double scaleY = (getHeight() - 2.0) / world.getHeight();
-        return Math.min(scaleX, scaleY);
+        if (world == null || world.getWidth() <= 0.0 || world.getHeight() <= 0.0) return 1.0;
+        double sx = (getWidth() - 2.0) / world.getWidth();
+        double sy = (getHeight() - 2.0) / world.getHeight();
+        return Math.max(0.0001, Math.min(sx, sy));
     }
 
     private double getOffsetX(double scale) {
-        return (getWidth() - (world.getWidth() * scale)) * 0.5;
+        return (getWidth() - world.getWidth() * scale) * 0.5;
     }
 
     private double getOffsetY(double scale) {
-        return (getHeight() - (world.getHeight() * scale)) * 0.5;
+        return (getHeight() - world.getHeight() * scale) * 0.5;
+    }
+
+    private boolean screenToWorld(int screenX, int screenY) {
+        double fitScale = getScale();
+        double scaled = fitScale * zoom;
+        double offsetX = getOffsetX(fitScale);
+        double offsetY = getOffsetY(fitScale);
+        double x = camX + (screenX - offsetX) / scaled;
+        double y = camY + (screenY - offsetY) / scaled;
+        double viewW = (getWidth() - 2.0 * offsetX) / scaled;
+        double viewH = (getHeight() - 2.0 * offsetY) / scaled;
+        if (screenX < offsetX || screenY < offsetY
+                || screenX > offsetX + viewW * scaled
+                || screenY > offsetY + viewH * scaled) return false;
+        screenWorldX = wrap(x, world.getWidth());
+        screenWorldY = wrap(y, world.getHeight());
+        return true;
+    }
+
+    private void zoomAt(int screenX, int screenY, double wheelRotation) {
+        if (world == null) return;
+        double fitScale = getScale();
+        double offsetX = getOffsetX(fitScale);
+        double offsetY = getOffsetY(fitScale);
+        double oldScale = fitScale * zoom;
+        double anchorX = camX + (screenX - offsetX) / oldScale;
+        double anchorY = camY + (screenY - offsetY) / oldScale;
+        double nextZoom = Math.clamp(zoom * Math.pow(1.12, -wheelRotation), 1.0, 4.5);
+        if (nextZoom == zoom) return;
+        zoom = nextZoom;
+        zoomLabel = String.format("ZOOM %.1fx | Right-drag pan | R reset", zoom);
+        double newScale = fitScale * zoom;
+        camX = anchorX - (screenX - offsetX) / newScale;
+        camY = anchorY - (screenY - offsetY) / newScale;
+        clampCamera();
+        repaint();
+    }
+
+    private void resetCamera() {
+        zoom = 1.0;
+        zoomLabel = "ZOOM 1.0x | Right-drag pan | R reset";
+        camX = 0.0;
+        camY = 0.0;
+        repaint();
+    }
+
+    private void clampCamera() {
+        if (world == null) return;
+        double fitScale = getScale();
+        double offsetX = getOffsetX(fitScale);
+        double offsetY = getOffsetY(fitScale);
+        double viewW = (getWidth() - 2.0 * offsetX) / (fitScale * zoom);
+        double viewH = (getHeight() - 2.0 * offsetY) / (fitScale * zoom);
+        camX = Math.clamp(camX, 0.0, Math.max(0.0, world.getWidth() - viewW));
+        camY = Math.clamp(camY, 0.0, Math.max(0.0, world.getHeight() - viewH));
+    }
+
+    private static double wrap(double value, double size) {
+        double wrapped = value % size;
+        return wrapped < 0.0 ? wrapped + size : wrapped;
     }
 
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         if (world == null) return;
+        long tick = world.getTickCount();
+        if (tick < lastRenderedTick || terrainSource != world.getTerrain() || terrainImage == null) {
+            terrainSource = world.getTerrain();
+            terrainImage = createTerrainImage(terrainSource, world.getWidth(), world.getHeight());
+            lastParticleTick = Long.MIN_VALUE;
+            clearParticles();
+        }
+        updateParticles(tick);
 
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-
-        double scale = getScale();
-        double offsetX = getOffsetX(scale);
-        double offsetY = getOffsetY(scale);
-
-        g2.translate(offsetX, offsetY);
-        g2.scale(scale, scale);
-
+        double fitScale = getScale();
+        double offsetX = getOffsetX(fitScale);
+        double offsetY = getOffsetY(fitScale);
         double w = world.getWidth();
         double h = world.getHeight();
+        g2.setColor(BG_COLOR);
+        g2.fillRect(0, 0, getWidth(), getHeight());
+        g2.clipRect((int) Math.floor(offsetX), (int) Math.floor(offsetY),
+                (int) Math.ceil(w * fitScale), (int) Math.ceil(h * fitScale));
+        g2.translate(offsetX, offsetY);
+        g2.scale(fitScale * zoom, fitScale * zoom);
+        g2.translate(-camX, -camY);
 
-        // Fundo do mundo e borda 1px
-        g2.setColor(new Color(21, 24, 30));
+        g2.setColor(TERRAIN_COLORS[0]);
         g2.fillRect(0, 0, (int) w, (int) h);
-
         if (showTerrain && terrainImage != null) {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g2.drawImage(terrainImage, 0, 0, (int) w, (int) h, null);
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                     RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g2.drawImage(terrainImage, 0, 0, (int) w, (int) h, null);
+            drawWaterGlints(g2, w, h, tick);
         }
+        if (showClimateOverlay) drawClimateOverlay(g2, w, h);
+        if (showGrid) drawSpatialGrid(g2, w, h, world.getGridCellSize());
 
-        if (showClimateOverlay) {
-            drawClimateOverlay(g2, w, h);
-        }
-
-        if (showGrid) {
-            drawSpatialGrid(g2, w, h, world.getGridCellSize());
-        }
-
-        // Cones de visão (todos se ativado, ou apenas da criatura selecionada)
         List<Creature> creatures = world.getCreatures();
         if (showAllVisionCones) {
             for (int i = 0; i < creatures.size(); i++) {
                 Creature c = creatures.get(i);
-                if (c.isAlive()) {
-                    drawVisionField(g2, c, false);
-                }
+                if (c.isAlive()) drawVisionField(g2, c, false);
             }
         }
         if (selectedCreature != null && selectedCreature.isAlive()) {
             drawVisionField(g2, selectedCreature, true);
         }
 
-        // Plantas
-        g2.setColor(PLANT_COLOR);
-        List<Plant> plants = world.getPlants();
-        Ellipse2D.Double plantDot = new Ellipse2D.Double();
-        for (int i = 0; i < plants.size(); i++) {
-            Plant p = plants.get(i);
-            if (!p.isAlive()) continue;
-            double r = p.getRadius();
-            plantDot.setFrame(p.getX() - r, p.getY() - r, r * 2.0, r * 2.0);
-            g2.fill(plantDot);
-        }
-
+        drawPlants(g2);
         drawCarcasses(g2, w, h);
-
-        // Criaturas (setas direcionais + arco de digestão)
+        drawParticles(g2, w, h);
         for (int i = 0; i < creatures.size(); i++) {
             Creature c = creatures.get(i);
-            if (!c.isAlive()) continue;
-            drawCreature(g2, c, c == selectedCreature);
+            if (c.isAlive()) drawCreatureToroidal(g2, c, c == selectedCreature, w, h, tick);
         }
-
         if (showBushes) {
             Shape previousClip = g2.getClip();
             g2.clipRect(0, 0, (int) w, (int) h);
             drawBushes(g2, w, h);
             g2.setClip(previousClip);
         }
+        drawWorldBorder(g2, w, h);
+        if (zoom > 1.01) drawZoomHint(g2);
 
-        // Moldura limite do mundo toroidal
-        g2.setColor(new Color(55, 65, 81));
-        g2.setStroke(new BasicStroke((float) (1.2 / scale)));
-        g2.drawRect(0, 0, (int) w, (int) h);
-
+        lastRenderedTick = tick;
         g2.dispose();
     }
 
-    private BufferedImage createTerrainImage(TerrainMap terrain) {
-        if (terrain == null) return null;
-        int cols = terrain.getCols();
-        int rows = terrain.getRows();
-        BufferedImage image = new BufferedImage(cols, rows, BufferedImage.TYPE_INT_RGB);
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                image.setRGB(col, row, getBiomeColor(terrain.getBiomeAtCell(row * cols + col)).getRGB());
+    private BufferedImage createTerrainImage(TerrainMap terrain, double width, double height) {
+        BufferedImage image = new BufferedImage(TERRAIN_PIXELS, TERRAIN_PIXELS, BufferedImage.TYPE_INT_RGB);
+        double blockW = width / TERRAIN_PIXELS;
+        double blockH = height / TERRAIN_PIXELS;
+        for (int py = 0; py < TERRAIN_PIXELS; py++) {
+            double wy = (py + 0.5) * blockH;
+            for (int px = 0; px < TERRAIN_PIXELS; px++) {
+                double wx = (px + 0.5) * blockW;
+                BiomeType biome = terrain.getBiomeAt(wx, wy);
+                boolean shore = biome == BiomeType.WATER && hasLandNeighbor(terrain, wx, wy, blockW, blockH, width, height);
+                long hash = hash(px, py);
+                int colorIndex;
+                switch (biome) {
+                    case WATER -> colorIndex = shore ? 1 + (int) (hash & 1L) : (int) (hash & 1L);
+                    case FERTILE -> colorIndex = 3 + (int) ((hash >>> 2) % 3);
+                    case PLAINS -> colorIndex = 6 + (int) ((hash >>> 3) % 3);
+                    case DESERT -> colorIndex = 9 + (int) ((hash >>> 4) % 3);
+                    default -> colorIndex = 0;
+                }
+                if (shore && (hash & 7L) == 0L) colorIndex = 8;
+                if (biome == BiomeType.FERTILE && (hash & 15L) == 0L) colorIndex = 5;
+                if (biome == BiomeType.DESERT && (hash & 15L) == 0L) colorIndex = 11;
+                image.setRGB(px, py, TERRAIN_COLORS[colorIndex].getRGB());
             }
         }
         return image;
     }
 
-    private Color getBiomeColor(BiomeType biome) {
-        return switch (biome) {
-            case WATER -> new Color(24, 51, 72);
-            case FERTILE -> new Color(37, 67, 48);
-            case PLAINS -> new Color(55, 59, 43);
-            case DESERT -> new Color(78, 60, 42);
-        };
+    private static boolean hasLandNeighbor(TerrainMap terrain, double x, double y,
+                                           double blockW, double blockH, double width, double height) {
+        return terrain.getBiomeAt(wrap(x - blockW, width), y) != BiomeType.WATER
+                || terrain.getBiomeAt(wrap(x + blockW, width), y) != BiomeType.WATER
+                || terrain.getBiomeAt(x, wrap(y - blockH, height)) != BiomeType.WATER
+                || terrain.getBiomeAt(x, wrap(y + blockH, height)) != BiomeType.WATER;
+    }
+
+    private static long hash(int x, int y) {
+        long value = ((long) x * 0x9E3779B97F4A7C15L) ^ ((long) y * 0xC2B2AE3D27D4EB4FL);
+        value ^= value >>> 30;
+        value *= 0xBF58476D1CE4E5B9L;
+        value ^= value >>> 27;
+        value *= 0x94D049BB133111EBL;
+        return value ^ (value >>> 31);
+    }
+
+    private void drawWaterGlints(Graphics2D g2, double width, double height, long tick) {
+        g2.setColor(TERRAIN_COLORS[2]);
+        long phase = tick / 9;
+        for (int i = 0; i < 95; i++) {
+            int x = (int) Math.floorMod(hash(i * 31, i * 17) + phase * 7, (long) width);
+            int y = (int) Math.floorMod(hash(i * 13, i * 43) + phase * 3, (long) height);
+            if (terrainSource.getBiomeAt(x, y) == BiomeType.WATER) g2.fillRect(x, y, 2, 1);
+        }
     }
 
     private void drawClimateOverlay(Graphics2D g2, double width, double height) {
         ClimateSystem climate = world.getClimate();
         Season season = climate.getCurrentSeason();
-        Color seasonalTint = switch (season) {
-            case SPRING -> new Color(220, 228, 205, 4);
-            case SUMMER -> new Color(255, 190, 75, 14);
-            case AUTUMN -> new Color(193, 128, 55, 12);
-            case WINTER -> new Color(115, 177, 235, 22);
+        Color tint = switch (season) {
+            case SPRING -> TERRAIN_COLORS[3];
+            case SUMMER -> TERRAIN_COLORS[10];
+            case AUTUMN -> TERRAIN_COLORS[8];
+            case WINTER -> TERRAIN_COLORS[2];
         };
-        g2.setColor(seasonalTint);
-        g2.fillRect(0, 0, (int) width, (int) height);
-
+        if (season != Season.SPRING) {
+            g2.setColor(tint);
+            g2.setComposite(season == Season.WINTER ? WINTER_OVERLAY : SEASON_OVERLAY);
+            g2.fillRect(0, 0, (int) width, (int) height);
+            g2.setComposite(AlphaComposite.SrcOver);
+        }
         if (climate.getCurrentWeather() == WeatherState.DROUGHT) {
-            g2.setColor(new Color(235, 157, 48, 16));
+            g2.setColor(DROUGHT_TINT);
             g2.fillRect(0, 0, (int) width, (int) height);
         } else if (climate.getCurrentWeather() == WeatherState.RAIN) {
-            Shape previousClip = g2.getClip();
-            g2.clipRect(0, 0, (int) width, (int) height);
-            g2.setColor(new Color(180, 210, 235, 48));
+            g2.setColor(RAIN_TINT);
             int tickX = (int) (world.getTickCount() % 53);
             int tickY = (int) (world.getTickCount() % 47);
             int worldWidth = (int) width;
@@ -290,17 +535,72 @@ public class WorldCanvas extends JPanel {
                 int y = ((i * 43) + (tickY * 2)) % (worldHeight + 24) - 12;
                 g2.drawLine(x, y, x - 5, y + 12);
             }
-            g2.setClip(previousClip);
         }
-
-        int nightAlpha = (int) Math.round(24.0 * (1.0 - climate.getLightLevel()));
-        if (nightAlpha > 0) {
-            Shape previousClip = g2.getClip();
-            g2.clipRect(0, 0, (int) width, (int) height);
-            g2.setColor(new Color(12, 21, 43, nightAlpha));
+        int nightIndex = Math.clamp((int) Math.round((1.0 - climate.getLightLevel()) * 24.0), 0, 24);
+        if (nightIndex > 0) {
+            g2.setColor(NIGHT_TINTS[nightIndex]);
             g2.fillRect(0, 0, (int) width, (int) height);
-            g2.setClip(previousClip);
         }
+    }
+
+    private void drawPlants(Graphics2D g2) {
+        Season season = world.getClimate().getCurrentSeason();
+        Color[] palette = switch (season) {
+            case SPRING -> PLANT_SPRING;
+            case SUMMER -> PLANT_SUMMER;
+            case AUTUMN -> PLANT_AUTUMN;
+            case WINTER -> PLANT_WINTER;
+        };
+        List<Plant> plants = world.getPlants();
+        g2.setStroke(PLANT_STROKE);
+        double width = world.getWidth();
+        double height = world.getHeight();
+        for (int i = 0; i < plants.size(); i++) {
+            Plant plant = plants.get(i);
+            if (!plant.isAlive()) continue;
+            double r = Math.max(1.3, plant.getRadius() * 0.78);
+            long seed = plantHash(plant);
+            boolean left = plant.getX() < r;
+            boolean right = plant.getX() + r > width;
+            boolean top = plant.getY() < r;
+            boolean bottom = plant.getY() + r > height;
+            for (int wy = -1; wy <= 1; wy++) {
+                if ((wy < 0 && !bottom) || (wy > 0 && !top)) continue;
+                for (int wx = -1; wx <= 1; wx++) {
+                    if ((wx < 0 && !right) || (wx > 0 && !left)) continue;
+                    drawPlantAt(g2, plant.getX() + wx * width, plant.getY() + wy * height,
+                            r, seed, palette, season);
+                }
+            }
+        }
+    }
+
+    private void drawPlantAt(Graphics2D g2, double x, double y, double radius,
+                             long seed, Color[] palette, Season season) {
+        g2.setColor(SHADOW);
+        reusableShadow.setFrame(x - radius, y + radius * 0.2, radius * 2.0, radius * 0.65);
+        g2.fill(reusableShadow);
+        g2.setColor(palette[(int) Math.floorMod(seed, (long) palette.length)]);
+        reusableEllipse.setFrame(x - radius * 0.8, y - radius * 0.45, radius * 1.25, radius * 1.15);
+        g2.fill(reusableEllipse);
+        reusableEllipse.setFrame(x - radius * 0.12, y - radius * 0.95, radius, radius * 1.25);
+        g2.fill(reusableEllipse);
+        reusableEllipse.setFrame(x + radius * 0.38, y - radius * 0.28, radius * 0.8, radius * 0.9);
+        g2.fill(reusableEllipse);
+        g2.setColor(OUTLINE);
+        g2.drawLine((int) x, (int) y + 1, (int) (x + radius * 0.05),
+                (int) (y - radius * 0.75));
+        if ((seed & 15L) == 0L && season == Season.SPRING) {
+            g2.setColor(Color.WHITE);
+            g2.fillRect((int) (x + radius * 0.45), (int) (y - radius * 0.72), 2, 2);
+        } else if ((seed & 15L) == 0L && season == Season.SUMMER) {
+            g2.setColor(PLANT_SUMMER[2]);
+            g2.fillRect((int) (x + radius * 0.42), (int) (y - radius * 0.65), 2, 2);
+        }
+    }
+
+    private static long plantHash(Plant plant) {
+        return hash((int) Math.floor(plant.getX() * 13.0), (int) Math.floor(plant.getY() * 17.0));
     }
 
     private void drawCarcasses(Graphics2D g2, double width, double height) {
@@ -310,32 +610,35 @@ public class WorldCanvas extends JPanel {
         for (int i = 0; i < carcasses.size(); i++) {
             Carcass carcass = carcasses.get(i);
             if (carcass.isExpired()) continue;
-            double decayRatio = carcass.getDecayTicksRemaining()
-                    / (double) carcass.getMaxDecayTicks();
-            g2.setColor(decayRatio > 0.66 ? CARCASS_FRESH
-                    : decayRatio > 0.33 ? CARCASS_MID : CARCASS_FADED);
-            boolean crossesLeft = carcass.getX() < 3.0;
-            boolean crossesRight = carcass.getX() + 3.0 > width;
-            boolean crossesTop = carcass.getY() < 3.0;
-            boolean crossesBottom = carcass.getY() + 3.0 > height;
-            for (int wrapY = -1; wrapY <= 1; wrapY++) {
-                if ((wrapY < 0 && !crossesBottom) || (wrapY > 0 && !crossesTop)) continue;
-                double y = carcass.getY() + wrapY * height;
-                for (int wrapX = -1; wrapX <= 1; wrapX++) {
-                    if ((wrapX < 0 && !crossesRight) || (wrapX > 0 && !crossesLeft)) continue;
-                    double x = carcass.getX() + wrapX * width;
-                    g2.drawLine((int) x - 3, (int) y - 3, (int) x + 3, (int) y + 3);
-                    g2.drawLine((int) x - 3, (int) y + 3, (int) x + 3, (int) y - 3);
+            double ratio = carcass.getDecayTicksRemaining() / (double) carcass.getMaxDecayTicks();
+            int colorIndex = Math.clamp((int) (ratio * (CARCASS_COLORS.length - 1)), 0,
+                    CARCASS_COLORS.length - 1);
+            g2.setColor(CARCASS_COLORS[colorIndex]);
+            boolean left = carcass.getX() < 4.0;
+            boolean right = carcass.getX() + 4.0 > width;
+            boolean top = carcass.getY() < 4.0;
+            boolean bottom = carcass.getY() + 4.0 > height;
+            for (int wy = -1; wy <= 1; wy++) {
+                if ((wy < 0 && !bottom) || (wy > 0 && !top)) continue;
+                for (int wx = -1; wx <= 1; wx++) {
+                    if ((wx < 0 && !right) || (wx > 0 && !left)) continue;
+                    drawCarcassMark(g2, carcass.getX() + wx * width,
+                            carcass.getY() + wy * height);
                 }
             }
         }
         g2.setClip(previousClip);
     }
 
+    private void drawCarcassMark(Graphics2D g2, double x, double y) {
+        g2.drawLine((int) x - 3, (int) y, (int) x + 3, (int) y);
+        g2.drawLine((int) x - 2, (int) y - 2, (int) x + 2, (int) y + 2);
+        g2.drawLine((int) x - 2, (int) y + 2, (int) x + 2, (int) y - 2);
+    }
+
     private void drawBushes(Graphics2D g2, double width, double height) {
-        Ellipse2D.Double shape = new Ellipse2D.Double();
-        g2.setStroke(new BasicStroke(1.2f));
         List<Bush> bushes = world.getBushes();
+        g2.setStroke(FINE_STROKE);
         for (int i = 0; i < bushes.size(); i++) {
             Bush bush = bushes.get(i);
             double radius = bush.getRadius();
@@ -343,129 +646,343 @@ public class WorldCanvas extends JPanel {
             boolean crossesRight = bush.getX() + radius > width;
             boolean crossesTop = bush.getY() - radius < 0.0;
             boolean crossesBottom = bush.getY() + radius > height;
+            boolean hidesCreature = containsHiddenCreature(bush);
+            Color[] greens = hidesCreature ? BUSH_HIDDEN_GREENS : BUSH_GREENS;
             for (int wrapY = -1; wrapY <= 1; wrapY++) {
                 if ((wrapY < 0 && !crossesBottom) || (wrapY > 0 && !crossesTop)) continue;
-                double centerY = bush.getY() + (wrapY * height);
+                double cy = bush.getY() + wrapY * height;
                 for (int wrapX = -1; wrapX <= 1; wrapX++) {
                     if ((wrapX < 0 && !crossesRight) || (wrapX > 0 && !crossesLeft)) continue;
-                    double centerX = bush.getX() + (wrapX * width);
-                    shape.setFrame(centerX - radius, centerY - radius, radius * 2.0, radius * 2.0);
-                    g2.setColor(BUSH_FILL);
-                    g2.fill(shape);
-                    g2.setColor(BUSH_OUTLINE);
-                    g2.draw(shape);
+                    double cx = bush.getX() + wrapX * width;
+                    g2.setColor(SHADOW);
+                    reusableShadow.setFrame(cx - radius * 0.82, cy + radius * 0.35,
+                            radius * 1.75, radius * 0.62);
+                    g2.fill(reusableShadow);
+                    for (int lobe = 0; lobe < 5; lobe++) {
+                        double angle = (Math.PI * 2.0 * lobe) / 5.0;
+                        double offsetX = Math.cos(angle) * radius * 0.34;
+                        double offsetY = Math.sin(angle) * radius * 0.29;
+                        double lobeRadius = radius * (lobe == 0 ? 0.57 : 0.49);
+                        g2.setColor(greens[lobe % greens.length]);
+                        reusableEllipse.setFrame(cx + offsetX - lobeRadius,
+                                cy + offsetY - lobeRadius * 0.82,
+                                lobeRadius * 2.0, lobeRadius * 1.72);
+                        g2.fill(reusableEllipse);
+                    }
+                    g2.setColor(hidesCreature ? BUSH_HIDDEN_HIGHLIGHT : BUSH_HIGHLIGHT);
+                    reusableEllipse.setFrame(cx - radius * 0.42, cy - radius * 0.47,
+                            radius * 0.54, radius * 0.18);
+                    g2.fill(reusableEllipse);
+                    g2.setColor(OUTLINE);
+                    reusableEllipse.setFrame(cx - radius * 0.5, cy - radius * 0.48,
+                            radius, radius * 0.96);
+                    g2.draw(reusableEllipse);
                 }
             }
         }
     }
 
-    private void drawSpatialGrid(Graphics2D g2, double w, double h, double cellSize) {
+    private boolean containsHiddenCreature(Bush bush) {
+        List<Creature> creatures = world.getCreatures();
+        double radiusSq = bush.getRadius() * bush.getRadius();
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature c = creatures.get(i);
+            if (!c.isAlive() || !c.isHidden()) continue;
+            double dx = toroidalDelta(c.getX() - bush.getX(), world.getWidth());
+            double dy = toroidalDelta(c.getY() - bush.getY(), world.getHeight());
+            if (dx * dx + dy * dy <= radiusSq) return true;
+        }
+        return false;
+    }
+
+    private void drawSpatialGrid(Graphics2D g2, double width, double height, double cellSize) {
         g2.setColor(GRID_LINE_COLOR);
-        g2.setStroke(new BasicStroke(1.0f));
-        g2.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
-
-        int cols = (int) Math.ceil(w / cellSize);
-        int rows = (int) Math.ceil(h / cellSize);
-
-        for (int c = 1; c < cols; c++) {
-            int x = (int) (c * cellSize);
-            g2.drawLine(x, 0, x, (int) h);
+        g2.setStroke(FINE_STROKE);
+        int cols = (int) Math.ceil(width / cellSize);
+        int rows = (int) Math.ceil(height / cellSize);
+        for (int col = 1; col < cols; col++) {
+            int x = (int) (col * cellSize);
+            g2.drawLine(x, 0, x, (int) height);
         }
-        for (int r = 1; r < rows; r++) {
-            int y = (int) (r * cellSize);
-            g2.drawLine(0, y, (int) w, y);
-        }
-
-        g2.setColor(GRID_TEXT_COLOR);
-        for (int r = 0; r < rows; r++) {
-            for (int c = 0; c < cols; c++) {
-                g2.drawString(c + "," + r, (int) (c * cellSize) + 6, (int) (r * cellSize) + 15);
-            }
+        for (int row = 1; row < rows; row++) {
+            int y = (int) (row * cellSize);
+            g2.drawLine(0, y, (int) width, y);
         }
     }
 
     private void drawVisionField(Graphics2D g2, Creature c, boolean highlighted) {
-        Color base = (c.getDiet() == Diet.HERBIVORE) ? HERBIVORE_COLOR : CARNIVORE_COLOR;
-        int fillAlpha = highlighted ? 34 : 10;
-        int strokeAlpha = highlighted ? 130 : 30;
-
+        boolean herbivore = c.getDiet() == Diet.HERBIVORE;
         double visionMultiplier = world.getClimate().getVisionRangeMultiplier()
                 * world.getClimate().getDayNightVisionMultiplier();
-        double fr = c.getFrontRadius() * visionMultiplier;
-        double pr = c.getProximityRadius() * visionMultiplier;
-
-        // Java2D Arc2D mede ângulos no sentido anti-horário, oposto ao eixo Y invertido do ecrã
-        double startDeg = -Math.toDegrees(c.getAngle() + c.getFrontHalfAngle());
-        double extentDeg = Math.toDegrees(c.getFrontHalfAngle() * 2.0);
-
-        Arc2D.Double cone = new Arc2D.Double(
-                c.getX() - fr, c.getY() - fr, fr * 2.0, fr * 2.0,
-                startDeg, extentDeg, Arc2D.PIE
-        );
-
-        g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), fillAlpha));
-        g2.fill(cone);
-
+        double radius = c.getFrontRadius() * visionMultiplier;
+        double proximity = c.getProximityRadius() * visionMultiplier;
+        reusableArc.setArc(c.getX() - radius, c.getY() - radius, radius * 2.0, radius * 2.0,
+                -Math.toDegrees(c.getAngle() + c.getFrontHalfAngle()),
+                Math.toDegrees(c.getFrontHalfAngle() * 2.0), Arc2D.PIE);
+        g2.setColor(herbivore
+                ? (highlighted ? VISION_HERB_SELECTED : VISION_HERB_FILL)
+                : (highlighted ? VISION_CARN_SELECTED : VISION_CARN_FILL));
+        g2.fill(reusableArc);
         if (highlighted) {
-            g2.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), strokeAlpha));
-            g2.setStroke(new BasicStroke(1.2f));
-            g2.draw(cone);
-
-            Ellipse2D.Double proxCircle = new Ellipse2D.Double(
-                    c.getX() - pr, c.getY() - pr, pr * 2.0, pr * 2.0
-            );
-            g2.setStroke(new BasicStroke(1.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
-                    10.0f, new float[]{4.0f, 4.0f}, 0.0f));
-            g2.draw(proxCircle);
+            g2.setColor(herbivore ? VISION_HERB_LINE : VISION_CARN_LINE);
+            g2.setStroke(FINE_STROKE);
+            g2.draw(reusableArc);
+            reusableEllipse.setFrame(c.getX() - proximity, c.getY() - proximity,
+                    proximity * 2.0, proximity * 2.0);
+            g2.setStroke(DASHED_STROKE);
+            g2.draw(reusableEllipse);
         }
     }
 
-    private void drawCreature(Graphics2D g2, Creature c, boolean isSelected) {
-        Color baseColor = Color.getHSBColor((float) c.getGenome().getHue(),
-                c.isHidden() ? 0.62f : 0.80f, c.isHidden() ? 0.80f : 0.95f);
-        Color color = c.isHidden()
-                ? new Color(baseColor.getRed(), baseColor.getGreen(), baseColor.getBlue(), 210)
-                : baseColor;
-        double r = c.getRadius();
+    private void drawCreatureToroidal(Graphics2D g2, Creature c, boolean selected,
+                                      double width, double height, long tick) {
+        double radius = c.getEffectiveRadius() * 1.8;
+        boolean left = c.getX() < radius;
+        boolean right = c.getX() + radius > width;
+        boolean top = c.getY() < radius;
+        boolean bottom = c.getY() + radius > height;
+        for (int wy = -1; wy <= 1; wy++) {
+            if ((wy < 0 && !bottom) || (wy > 0 && !top)) continue;
+            for (int wx = -1; wx <= 1; wx++) {
+                if ((wx < 0 && !right) || (wx > 0 && !left)) continue;
+                drawCreature(g2, c, selected, c.getX() + wx * width, c.getY() + wy * height, tick);
+            }
+        }
+    }
 
-        Graphics2D cg = (Graphics2D) g2.create();
-        cg.translate(c.getX(), c.getY());
+    private void drawCreature(Graphics2D g2, Creature c, boolean selected,
+                              double x, double y, long tick) {
+        double radius = c.getEffectiveRadius();
+        double throttle = c.getThrottle();
+        double phase = throttle <= 0.02 ? 0.0 : Math.sin(tick * (0.18 + throttle * 0.34)
+                + c.getId() * 1.618);
+        double stride = phase * throttle * radius * (c.getDiet() == Diet.HERBIVORE ? 0.22 : 0.34);
+        boolean herbivore = c.getDiet() == Diet.HERBIVORE;
+        Color[] palette = herbivore ? HERB_COLORS : CARN_COLORS;
+        int colorIndex = (int) Math.clamp(Math.round(c.getGenome().getBaseSpeed()
+                * 1.8 + c.getGenome().getRadius() * 0.35), 0L, palette.length - 1L);
+        Color bodyColor = c.isHidden()
+                ? (herbivore ? HIDDEN_HERB_COLORS[colorIndex] : HIDDEN_CARN_COLORS[colorIndex])
+                : palette[colorIndex];
 
-        if (c.isDigesting()) {
-            double ratio = Math.clamp(c.getStomachRatio(), 0.0, 1.0);
-            double digestR = r + 2.6;
-            cg.setColor(DIGESTION_RING);
-            cg.setStroke(new BasicStroke(1.2f));
-            cg.draw(new Arc2D.Double(-digestR, -digestR, digestR * 2.0, digestR * 2.0,
-                    90.0, -360.0 * ratio, Arc2D.OPEN));
+        g2.setColor(SHADOW);
+        reusableShadow.setFrame(x - radius * 0.82 + 2.0, y - radius * 0.35 + 3.0,
+                radius * 1.75, radius * 0.9);
+        g2.fill(reusableShadow);
+
+        bodyPath.reset();
+        if (herbivore) {
+            bodyPath.moveTo(radius * 1.20, 0.0);
+            bodyPath.curveTo(radius * 1.12, -radius * 0.78, -radius * 0.42, -radius * 0.88,
+                    -radius * 0.86, -radius * 0.30);
+            bodyPath.curveTo(-radius * 1.04, 0.0, -radius * 0.86, radius * 0.30,
+                    -radius * 0.52, radius * 0.48);
+            bodyPath.curveTo(radius * 0.18, radius * 0.83, radius * 1.00, radius * 0.45,
+                    radius * 1.20, 0.0);
+            bodyPath.closePath();
+        } else {
+            bodyPath.moveTo(radius * 1.45, 0.0);
+            bodyPath.lineTo(radius * 0.65, -radius * 0.50);
+            bodyPath.lineTo(-radius * 0.52, -radius * 0.43);
+            bodyPath.lineTo(-radius * 1.05, 0.0);
+            bodyPath.lineTo(-radius * 0.52, radius * 0.43);
+            bodyPath.lineTo(radius * 0.65, radius * 0.50);
+            bodyPath.closePath();
         }
 
+        reusableTransform.setToTranslation(x, y);
+        reusableTransform.rotate(c.getAngle());
+        bodyPath.transform(reusableTransform);
+        g2.setColor(bodyColor);
+        g2.fill(bodyPath);
+        g2.setColor(c.isHidden() ? HIDDEN_OUTLINE : OUTLINE);
+        g2.setStroke(BODY_STROKE);
+        g2.draw(bodyPath);
+
+        double cos = Math.cos(c.getAngle());
+        double sin = Math.sin(c.getAngle());
+        double legSwing = stride;
+        g2.setColor(OUTLINE);
+        g2.drawLine((int) (x - cos * radius * 0.35 - sin * legSwing),
+                (int) (y - sin * radius * 0.35 + cos * legSwing),
+                (int) (x - cos * radius * 0.35 - sin * (legSwing + radius * 0.35)),
+                (int) (y - sin * radius * 0.35 + cos * (legSwing + radius * 0.35)));
+        g2.drawLine((int) (x + cos * radius * 0.45 + sin * legSwing),
+                (int) (y + sin * radius * 0.45 - cos * legSwing),
+                (int) (x + cos * radius * 0.45 + sin * (legSwing + radius * 0.35)),
+                (int) (y + sin * radius * 0.45 - cos * (legSwing + radius * 0.35)));
+
+        if (herbivore) {
+            g2.drawLine((int) (x - cos * radius * 0.86), (int) (y - sin * radius * 0.86),
+                    (int) (x - cos * radius * 1.30 - sin * radius * 0.13),
+                    (int) (y - sin * radius * 1.30 + cos * radius * 0.13));
+            reusableEllipse.setFrame(x + cos * radius * 0.55 - sin * radius * 0.10 - radius * 0.18,
+                    y + sin * radius * 0.55 + cos * radius * 0.10 - radius * 0.18,
+                    radius * 0.36, radius * 0.36);
+            g2.setColor(HERB_EAR);
+            g2.fill(reusableEllipse);
+            reusableEllipse.setFrame(x - cos * radius * 0.55 - sin * radius * 0.10 - radius * 0.15,
+                    y - sin * radius * 0.55 + cos * radius * 0.10 - radius * 0.15,
+                    radius * 0.30, radius * 0.30);
+            g2.fill(reusableEllipse);
+        } else {
+            double noseX = x + cos * radius * 1.35;
+            double noseY = y + sin * radius * 1.35;
+            g2.setColor(CARN_NOSE);
+            reusableEllipse.setFrame(noseX - 1.2, noseY - 1.2, 2.4, 2.4);
+            g2.fill(reusableEllipse);
+        }
+
+        if (!c.isHidden() && world.getClimate().getLightLevel() < 0.35) {
+            double eyeX = x + cos * radius * 0.58 - sin * radius * 0.20;
+            double eyeY = y + sin * radius * 0.58 + cos * radius * 0.20;
+            g2.setColor(Color.WHITE);
+            g2.fillRect((int) eyeX, (int) eyeY, 2, 2);
+        }
         if (c.getHydrationRatio() < 0.35) {
-            double hydrationR = r + 4.0;
-            cg.setColor(HYDRATION_RING);
-            cg.setStroke(new BasicStroke(1.5f));
-            cg.draw(new Arc2D.Double(-hydrationR, -hydrationR, hydrationR * 2.0, hydrationR * 2.0,
-                    35.0, 290.0, Arc2D.OPEN));
+            g2.setColor(HYDRATION_RING);
+            reusableArc.setArc(x - radius - 3.0, y - radius - 3.0, (radius + 3.0) * 2.0,
+                    (radius + 3.0) * 2.0, 35.0, 290.0 * c.getHydrationRatio() / 0.35, Arc2D.OPEN);
+            g2.setStroke(SELECTED_STROKE);
+            g2.draw(reusableArc);
         }
-
-        if (isSelected) {
-            cg.setColor(SELECTION_RING);
-            cg.setStroke(new BasicStroke(1.8f));
-            double ringR = r + 5.0;
-            cg.draw(new Ellipse2D.Double(-ringR, -ringR, ringR * 2.0, ringR * 2.0));
+        if (c.isDigesting()) {
+            g2.setColor(DIGESTION_RING);
+            reusableArc.setArc(x - radius - 1.6, y - radius - 1.6, (radius + 1.6) * 2.0,
+                    (radius + 1.6) * 2.0, 90.0, -300.0 * Math.clamp(c.getStomachRatio(), 0.0, 1.0),
+                    Arc2D.OPEN);
+            g2.setStroke(FINE_STROKE);
+            g2.draw(reusableArc);
         }
+        if (c.getStamina() <= 5.0) {
+            int pulse = (int) ((tick / 3 + c.getId()) & 7L);
+            g2.setColor(EXHAUSTION_COLORS[pulse]);
+            g2.drawLine((int) (x - 2), (int) (y - radius - 2),
+                    (int) (x + 2), (int) (y - radius - 2));
+        }
+        if (selected) {
+            g2.setColor(SELECTION_RING);
+            g2.setStroke(SELECTED_STROKE);
+            reusableEllipse.setFrame(x - radius - 5.0, y - radius - 5.0,
+                    (radius + 5.0) * 2.0, (radius + 5.0) * 2.0);
+            g2.draw(reusableEllipse);
+        }
+    }
 
-        cg.rotate(c.getAngle());
+    private void drawParticles(Graphics2D g2, double width, double height) {
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            if (pLife[i] <= 0.0) continue;
+            int type = pType[i];
+            g2.setColor(PARTICLE_COLORS[type]);
+            int size = pSize[i];
+            boolean left = px[i] < size;
+            boolean right = px[i] + size > width;
+            boolean top = py[i] < size;
+            boolean bottom = py[i] + size > height;
+            for (int wy = -1; wy <= 1; wy++) {
+                if ((wy < 0 && !bottom) || (wy > 0 && !top)) continue;
+                for (int wx = -1; wx <= 1; wx++) {
+                    if ((wx < 0 && !right) || (wx > 0 && !left)) continue;
+                    g2.fillRect((int) (px[i] + wx * width),
+                            (int) (py[i] + wy * height), size, size);
+                }
+            }
+        }
+    }
 
-        Path2D.Double chevron = new Path2D.Double();
-        chevron.moveTo(r * 1.45, 0.0);
-        chevron.lineTo(-r * 1.05, -r * 0.85);
-        chevron.lineTo(-r * 0.55, 0.0);
-        chevron.lineTo(-r * 1.05, r * 0.85);
-        chevron.closePath();
+    private void drawWorldBorder(Graphics2D g2, double width, double height) {
+        g2.setColor(BORDER_COLOR);
+        g2.setStroke(FINE_STROKE);
+        g2.drawRect(0, 0, (int) width, (int) height);
+    }
 
-        cg.setColor(color);
-        cg.fill(chevron);
-        cg.dispose();
+    private void drawZoomHint(Graphics2D g2) {
+        g2.setColor(ZOOM_TEXT_COLOR);
+        double scale = getScale() * zoom;
+        g2.setFont(ZOOM_FONT);
+        g2.drawString(zoomLabel, (float) (camX + (12.0 - getOffsetX(getScale())) / scale),
+                (float) (camY + (getHeight() - getOffsetY(getScale()) - 12.0) / scale));
+    }
+
+    private void updateParticles(long tick) {
+        if (lastParticleTick == Long.MIN_VALUE) {
+            lastParticleTick = tick;
+            return;
+        }
+        if (tick <= lastParticleTick) return;
+        long steps = Math.min(24L, tick - lastParticleTick);
+        for (long step = 0; step < steps; step++) {
+            advanceParticles();
+            spawnAmbientParticle(tick - steps + step + 1);
+            spawnDustParticles(tick - steps + step + 1);
+        }
+        lastParticleTick = tick;
+    }
+
+    private void advanceParticles() {
+        liveParticleCount = 0;
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            if (pLife[i] <= 0.0) continue;
+            pLife[i] -= 1.0;
+            if (pLife[i] <= 0.0) continue;
+            px[i] = wrap(px[i] + pvx[i], world.getWidth());
+            py[i] = wrap(py[i] + pvy[i], world.getHeight());
+            if (pType[i] == POLLEN || pType[i] == SNOW) {
+                pvx[i] += (nextRandom() - 0.5) * 0.012;
+                pvx[i] = Math.clamp(pvx[i], -0.12, 0.12);
+            }
+            liveParticleCount++;
+        }
+    }
+
+    private void spawnAmbientParticle(long tick) {
+        Season season = world.getClimate().getCurrentSeason();
+        if (season == Season.SUMMER || nextRandom() > 0.16) return;
+        int type = season == Season.SPRING ? POLLEN : season == Season.AUTUMN ? LEAF : SNOW;
+        double x = nextRandom() * world.getWidth();
+        double y = nextRandom() * world.getHeight();
+        double vx = (nextRandom() - 0.5) * 0.08;
+        double vy = type == SNOW ? 0.025 + nextRandom() * 0.08 : 0.035 + nextRandom() * 0.10;
+        addParticle(x, y, vx, vy, type, 45 + (int) (nextRandom() * 90.0), 1 + (int) (nextRandom() * 2.0));
+    }
+
+    private void spawnDustParticles(long tick) {
+        List<Creature> creatures = world.getCreatures();
+        for (int i = 0; i < creatures.size(); i++) {
+            Creature creature = creatures.get(i);
+            if (!creature.isAlive() || creature.getThrottle() <= 0.75 || nextRandom() > 0.018) continue;
+            double behind = creature.getEffectiveRadius() * 1.4;
+            double x = creature.getX() - Math.cos(creature.getAngle()) * behind;
+            double y = creature.getY() - Math.sin(creature.getAngle()) * behind;
+            addParticle(wrap(x, world.getWidth()), wrap(y, world.getHeight()),
+                    -Math.cos(creature.getAngle()) * 0.18,
+                    -Math.sin(creature.getAngle()) * 0.18,
+                    DUST, 12 + (int) (nextRandom() * 12.0), 1 + (int) (nextRandom() * 2.0));
+        }
+    }
+
+    private void addParticle(double x, double y, double vx, double vy, int type, int life, int size) {
+        int slot = nextParticle;
+        nextParticle = (nextParticle + 1) % MAX_PARTICLES;
+        if (pLife[slot] <= 0.0) liveParticleCount++;
+        px[slot] = x;
+        py[slot] = y;
+        pvx[slot] = vx;
+        pvy[slot] = vy;
+        pLife[slot] = life;
+        pMaxLife[slot] = life;
+        pType[slot] = type;
+        pSize[slot] = size;
+    }
+
+    private double nextRandom() {
+        rngState = rngState * 6364136223846793005L + 1442695040888963407L;
+        return (rngState >>> 11) * 0x1.0p-53;
+    }
+
+    private void clearParticles() {
+        for (int i = 0; i < MAX_PARTICLES; i++) pLife[i] = 0.0;
+        nextParticle = 0;
+        liveParticleCount = 0;
     }
 }
